@@ -1,7 +1,7 @@
 from django.db import transaction
 from django.db.models import F
 from rest_framework import status
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView, RetrieveAPIView, RetrieveUpdateAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -37,6 +37,11 @@ class ColumnDetailApi(RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         return Column.objects.filter(board__user=self.request.user)
+
+    def perform_destroy(self, instance):
+        if instance.tasks.exists():
+            raise ValidationError({"detail": "Column contains tasks"})
+        instance.delete()
 
 
 class ColumnDetailSpecificApi(RetrieveAPIView):
