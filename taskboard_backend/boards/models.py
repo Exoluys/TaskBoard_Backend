@@ -10,6 +10,7 @@ class Board(models.Model):
         related_name="boards"
     )
     name = models.CharField(max_length=225)
+    revision = models.PositiveIntegerField(default=1)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

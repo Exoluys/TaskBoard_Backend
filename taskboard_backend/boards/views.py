@@ -1,13 +1,40 @@
-from django.db import transaction, IntegrityError
+from django.db import IntegrityError, transaction
+from django.db.models import Prefetch
+from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView, RetrieveAPIView
+from rest_framework.generics import ListCreateAPIView, RetrieveAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from boards.board_serializers import BoardSerializer, BoardDetailSerializer, BoardMembersSerializer, \
-    BoardMemberSerializer
+from boards.board_serializers import (
+    BoardDetailSerializer,
+    BoardMemberSerializer,
+    BoardMembersSerializer,
+    BoardSerializer,
+)
 from boards.models import Board, BoardMember
+from boards.permissions import (
+    IsBoardOwnerOrReadOnly,
+    accessible_boards_qs,
+    can_manage_board,
+)
+from boards.realtime import (
+    extract_expected_revision,
+    lock_and_bump_board,
+    publish_board_event,
+    revoke_user_board_subscription,
+)
+
+
+def _user_boards_qs(user):
+    return accessible_boards_qs(user).prefetch_related(
+        Prefetch(
+            "members",
+            queryset=BoardMember.objects.filter(user=user),
+            to_attr="_user_memberships",
+        )
+    )
 
 
 class BoardListCreateApi(ListCreateAPIView):
@@ -15,7 +42,7 @@ class BoardListCreateApi(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Board.objects.filter(user=self.request.user)
+        return _user_boards_qs(self.request.user)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -23,36 +50,80 @@ class BoardListCreateApi(ListCreateAPIView):
 
 class BoardDetailApi(RetrieveUpdateDestroyAPIView):
     serializer_class = BoardSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsBoardOwnerOrReadOnly]
 
     def get_queryset(self):
-        return Board.objects.filter(user=self.request.user)
+        return _user_boards_qs(self.request.user)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        expected_rev = extract_expected_revision(self.request)
+        board = lock_and_bump_board(serializer.instance.id, expected_rev)
+        updated = serializer.save(revision=board.revision)
+        publish_board_event(
+            board_id=updated.id,
+            event_type="board.updated",
+            revision=updated.revision,
+            resource_id=updated.id,
+            actor_id=self.request.user.id,
+            data={"name": updated.name, "revision": updated.revision},
+        )
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        board_id = instance.id
+        revision = instance.revision + 1
+        instance.delete()
+        publish_board_event(
+            board_id=board_id,
+            event_type="board.deleted",
+            revision=revision,
+            resource_id=board_id,
+            actor_id=self.request.user.id,
+            data={},
+        )
 
 
 class BoardDetailSpecificApi(RetrieveAPIView):
     serializer_class = BoardDetailSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsBoardOwnerOrReadOnly]
 
     def get_queryset(self):
-        return Board.objects.filter(user=self.request.user)
+        return _user_boards_qs(self.request.user).prefetch_related("columns__tasks")
 
 
 class BoardMemberApi(ListCreateAPIView):
     serializer_class = BoardMembersSerializer
     permission_classes = [IsAuthenticated]
 
+    def _get_owned_board(self) -> Board:
+        board = get_object_or_404(Board, id=self.kwargs["board"])
+        if not can_manage_board(self.request.user, board):
+            raise PermissionDenied("You do not own this board")
+        return board
+
+    def get_queryset(self):
+        board = self._get_owned_board()
+        return BoardMember.objects.filter(board=board)
+
+    def get_serializer_class(self):
+        if self.request.method == "GET":
+            return BoardMemberSerializer
+        return BoardMembersSerializer
+
     @transaction.atomic
     def perform_create(self, serializer):
         members = serializer.validated_data["members"]
-        board = Board.objects.get(id=self.kwargs["board"])
-
-        if board.user != self.request.user:
-            raise PermissionDenied("You do not own this board")
+        board = self._get_owned_board()
+        locked_board = lock_and_bump_board(board.id)
 
         seen = set()
         members_to_create = []
         for member in members:
             user = member["user"]
+
+            if user.id == locked_board.user_id:
+                raise serializers.ValidationError("Board owner cannot be added as a member")
 
             if user.id in seen:
                 raise serializers.ValidationError("User already added")
@@ -60,47 +131,59 @@ class BoardMemberApi(ListCreateAPIView):
 
             members_to_create.append(
                 BoardMember(
-                    board=board,
+                    board=locked_board,
                     user=user,
-                    role=member["role"]
+                    role=member["role"],
                 )
             )
 
         try:
-            BoardMember.objects.bulk_create(members_to_create)
+            created = BoardMember.objects.bulk_create(members_to_create)
         except IntegrityError:
             raise serializers.ValidationError("One or more users are already members of this board")
+
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="member.added",
+            revision=locked_board.revision,
+            actor_id=self.request.user.id,
+            data={"members": [{"id": m.id, "user": m.user_id, "role": m.role} for m in created]},
+        )
 
     @transaction.atomic
     def patch(self, req, *args, **kwargs):
         serializer = self.get_serializer(data=req.data)
         serializer.is_valid(raise_exception=True)
 
-        board = Board.objects.get(id=self.kwargs["board"])
-        if board.user != req.user:
-            raise PermissionDenied("You do not own this board")
+        board = self._get_owned_board()
+        locked_board = lock_and_bump_board(board.id)
 
         new_members = serializer.validated_data["members"]
         user_ids = [member["user"].id for member in new_members]
 
-        members = BoardMember.objects.filter(board=board, user__in=user_ids)
-        board_members = {
-            member.user.id: member
-            for member in members
-        }
+        members = BoardMember.objects.filter(board=locked_board, user__in=user_ids)
+        board_members = {member.user_id: member for member in members}
 
         members_to_update = []
         for new_member in new_members:
             existing_member = board_members.get(new_member["user"].id)
-
             if existing_member is None:
                 raise serializers.ValidationError("User is not a member of this board")
-
             existing_member.role = new_member["role"]
             members_to_update.append(existing_member)
 
         BoardMember.objects.bulk_update(members_to_update, ["role"])
-
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="member.role_changed",
+            revision=locked_board.revision,
+            actor_id=req.user.id,
+            data={
+                "members": [
+                    {"id": m.id, "user": m.user_id, "role": m.role} for m in members_to_update
+                ]
+            },
+        )
         return Response({"details": "Update Successful"})
 
     @transaction.atomic
@@ -108,32 +191,61 @@ class BoardMemberApi(ListCreateAPIView):
         serializer = self.get_serializer(data=req.data)
         serializer.is_valid(raise_exception=True)
 
-        board = Board.objects.get(id=self.kwargs["board"])
-        if board.user != req.user:
-            raise PermissionDenied("You do not own this board")
+        board = self._get_owned_board()
+        locked_board = lock_and_bump_board(board.id)
 
         new_members = serializer.validated_data["members"]
         user_ids = [member["user"].id for member in new_members]
 
-        BoardMember.objects.filter(
-            board=board,
-            user__in=user_ids
-        ).delete()
-
+        BoardMember.objects.filter(board=locked_board, user__in=user_ids).delete()
+        for uid in user_ids:
+            revoke_user_board_subscription(locked_board.id, uid)
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="member.removed",
+            revision=locked_board.revision,
+            actor_id=req.user.id,
+            data={"user_ids": user_ids},
+        )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    def get_queryset(self):
-        return BoardMember.objects.filter(board=self.kwargs["board"])
-
-    def get_serializer_class(self):
-        if self.request.method == "GET":
-            return BoardMemberSerializer
-
-        return BoardMembersSerializer
 
 class BoardMemberDetailApi(RetrieveUpdateDestroyAPIView):
     serializer_class = BoardMemberSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return BoardMember.objects.filter(board=self.kwargs["board"])
+        board = get_object_or_404(Board, id=self.kwargs["board"])
+        if not can_manage_board(self.request.user, board):
+            raise PermissionDenied("You do not own this board")
+        return BoardMember.objects.filter(board=board)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        locked_board = lock_and_bump_board(serializer.instance.board_id)
+        updated = serializer.save()
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="member.role_changed",
+            revision=locked_board.revision,
+            resource_id=updated.id,
+            actor_id=self.request.user.id,
+            data={"members": [{"id": updated.id, "user": updated.user_id, "role": updated.role}]},
+        )
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        board_id = instance.board_id
+        removed_user_id = instance.user_id
+        member_id = instance.id
+        locked_board = lock_and_bump_board(board_id)
+        instance.delete()
+        revoke_user_board_subscription(board_id, removed_user_id)
+        publish_board_event(
+            board_id=board_id,
+            event_type="member.removed",
+            revision=locked_board.revision,
+            resource_id=member_id,
+            actor_id=self.request.user.id,
+            data={"user_ids": [removed_user_id]},
+        )

@@ -2,12 +2,26 @@ from django.db import transaction
 from django.db.models import F
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView, RetrieveUpdateAPIView
+from rest_framework.generics import (
+    ListCreateAPIView,
+    RetrieveUpdateAPIView,
+    RetrieveUpdateDestroyAPIView,
+)
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from boards.permissions import (
+    CanEditBoardContentOrReadOnly,
+    accessible_boards_qs,
+    can_edit_board,
+)
+from boards.realtime import (
+    extract_expected_revision,
+    lock_and_bump_board,
+    publish_board_event,
+)
 from tasks.models import Task
-from tasks.task_serializers import TaskSerializer, TaskMoveSerializer
+from tasks.task_serializers import TaskMoveSerializer, TaskSerializer
 
 
 class TaskListCreateApi(ListCreateAPIView):
@@ -15,32 +29,90 @@ class TaskListCreateApi(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Task.objects.filter(column__board__user=self.request.user)
+        return Task.objects.filter(
+            column__board__in=accessible_boards_qs(self.request.user)
+        ).select_related("column__board")
 
+    @transaction.atomic
     def perform_create(self, serializer):
         column = serializer.validated_data["column"]
+
+        if not can_edit_board(self.request.user, column.board):
+            raise PermissionDenied("You do not have permission to edit this board")
+
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(column.board_id, expected_rev)
+
         new_position = 0
-
-        if column.board.user != self.request.user:
-            raise PermissionDenied("You do not own this board")
-
         last_task = column.tasks.last()
         if last_task:
             new_position = last_task.position + 1
 
-        serializer.save(position=new_position)
+        task = serializer.save(position=new_position)
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="task.created",
+            revision=locked_board.revision,
+            resource_id=task.id,
+            actor_id=self.request.user.id,
+            data={"task": TaskSerializer(task).data},
+        )
 
 
 class TaskDetailApi(RetrieveUpdateDestroyAPIView):
     serializer_class = TaskSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, CanEditBoardContentOrReadOnly]
 
     def get_queryset(self):
-        return Task.objects.filter(column__board__user=self.request.user)
+        return Task.objects.filter(
+            column__board__in=accessible_boards_qs(self.request.user)
+        ).select_related("column__board")
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(serializer.instance.column.board_id, expected_rev)
+        task = serializer.save()
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="task.updated",
+            revision=locked_board.revision,
+            resource_id=task.id,
+            actor_id=self.request.user.id,
+            data={"task": TaskSerializer(task).data},
+        )
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(instance.column.board_id, expected_rev)
+        task_id = instance.id
+        column_id = instance.column_id
+        deleted_pos = instance.position
+        instance.delete()
+
+        # Keep remaining task positions contiguous
+        Task.objects.filter(column_id=column_id, position__gt=deleted_pos).update(
+            position=F("position") - 1
+        )
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="task.deleted",
+            revision=locked_board.revision,
+            resource_id=task_id,
+            actor_id=self.request.user.id,
+            data={"column": column_id},
+        )
+
 
 class TaskMoveApi(RetrieveUpdateAPIView):
     serializer_class = TaskMoveSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, CanEditBoardContentOrReadOnly]
+
+    def get_queryset(self):
+        return Task.objects.filter(
+            column__board__in=accessible_boards_qs(self.request.user)
+        ).select_related("column__board")
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):
@@ -48,61 +120,100 @@ class TaskMoveApi(RetrieveUpdateAPIView):
         serializer.is_valid(raise_exception=True)
 
         task = self.get_object()
-        old_column = task.column
-        old_position = task.position
-
         new_column = serializer.validated_data["column"]
         new_position = serializer.validated_data["position"]
 
-        if new_column.board.user != request.user:
-            raise PermissionDenied("You do not own this board")
+        if not can_edit_board(request.user, task.column.board):
+            raise PermissionDenied("You do not have permission to edit the source board")
+
+        if not can_edit_board(request.user, new_column.board):
+            raise PermissionDenied("You do not have permission to edit the destination board")
+
+        expected_rev = extract_expected_revision(request)
+        source_board_id = task.column.board_id
+        dest_board_id = new_column.board_id
+
+        # Lock boards in deterministic order to prevent deadlocks
+        if source_board_id == dest_board_id:
+            locked_board = lock_and_bump_board(source_board_id, expected_rev)
+        else:
+            first_id, second_id = sorted([source_board_id, dest_board_id])
+            lock_and_bump_board(first_id, expected_rev if first_id == source_board_id else None)
+            locked_board = lock_and_bump_board(
+                second_id, expected_rev if second_id == source_board_id else None
+            )
+            if source_board_id != second_id:
+                locked_board = task.column.board
+                locked_board.refresh_from_db()
+
+        # Re-read task inside board lock so concurrent moves see authoritative positions
+        task = Task.objects.select_for_update().select_related("column").get(id=task.id)
+        old_column = task.column
+        old_position = task.position
 
         task_count = Task.objects.filter(column=new_column).count()
-        if new_column != old_column:
+        if new_column.id != old_column.id:
             task_count += 1
 
         if new_position >= task_count:
-            return Response({
-                "details": "Invalid position"
-            },status=status.HTTP_400_BAD_REQUEST)
+            return Response({"details": "Invalid position"}, status=status.HTTP_400_BAD_REQUEST)
 
-        if new_column == old_column and new_position == old_position:
-            return Response({"details": "No change"})
+        if new_column.id == old_column.id and new_position == old_position:
+            return Response({"details": "No change", "revision": locked_board.revision})
 
-        if new_column == old_column:
+        if new_column.id == old_column.id:
             if new_position < old_position:
                 Task.objects.filter(
                     column=new_column,
                     position__gte=new_position,
-                    position__lt=old_position
-                ).update(position=F("position")+1)
-
+                    position__lt=old_position,
+                ).update(position=F("position") + 1)
             else:
                 Task.objects.filter(
                     column=new_column,
                     position__gt=old_position,
-                    position__lte=new_position
-                ).update(position=F("position")-1)
-
-        if new_column != old_column:
+                    position__lte=new_position,
+                ).update(position=F("position") - 1)
+        else:
             Task.objects.filter(
                 column=old_column,
                 position__gt=old_position,
-            ).update(position=F("position")-1)
+            ).update(position=F("position") - 1)
 
             Task.objects.filter(
                 column=new_column,
                 position__gte=new_position,
-            ).update(position=F("position")+1)
+            ).update(position=F("position") + 1)
 
         task.column = new_column
         task.position = new_position
         task.save()
 
+        affected_col_ids = [old_column.id] if old_column.id == new_column.id else [old_column.id, new_column.id]
+        affected_columns = [
+            {
+                "id": cid,
+                "task_positions": list(
+                    Task.objects.filter(column_id=cid).order_by("position").values("id", "position")
+                ),
+            }
+            for cid in affected_col_ids
+        ]
+
+        publish_board_event(
+            board_id=source_board_id,
+            event_type="task.moved",
+            revision=locked_board.revision,
+            resource_id=task.id,
+            actor_id=request.user.id,
+            data={
+                "task": TaskSerializer(task).data,
+                "affected_columns": affected_columns,
+            },
+        )
+
         return Response({
             "details": "Update Successful",
-            "task": TaskSerializer(task).data
+            "revision": locked_board.revision,
+            "task": TaskSerializer(task).data,
         })
-
-    def get_queryset(self):
-        return Task.objects.filter(column__board__user=self.request.user)
