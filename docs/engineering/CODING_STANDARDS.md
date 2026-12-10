@@ -17,6 +17,6 @@
 
 ## 3. Frontend (TypeScript / React)
 - **Strict TypeScript:** All API models and WS events live in `src/types/api.ts`.
-- **Path Aliases:** Use `@/` mapped to `./src` (`vite.config.ts`).
+- **Path Aliases:** Use `@/` mapped to `./src` (`tsconfig.json` & `vitest.config.ts`).
 - **API Calls:** Route all HTTP requests through `apiClient` (`src/api/client.ts`) and typed wrappers in `src/api/endpoints.ts`.
 - **Styling:** Use CSS custom properties and utility classes from `src/index.css` rather than introducing ad-hoc color values.

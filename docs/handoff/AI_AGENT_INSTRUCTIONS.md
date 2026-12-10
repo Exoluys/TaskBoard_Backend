@@ -33,7 +33,7 @@ Per [AGENTS.md](../../AGENTS.md), two philosophies govern all work:
 
 ## 3. Rules During Implementation
 
-- **Follow the documented architecture:** Keep DRF views/serializers/permissions in their respective Django apps (`accounts`, `boards`, `columns`, `tasks`) and React API/hooks/components in `taskboard_frontend/src/`.
+- **Follow the documented architecture:** Keep DRF views/serializers/permissions in their respective Django apps (`accounts`, `boards`, `columns`, `tasks`), Next.js App Router pages in `taskboard_frontend/src/app/`, and client views/hooks/components in `taskboard_frontend/src/`. Do not reintroduce Vite application routing or TanStack Router.
 - **Do not bypass authorization checks:** Every board, column, task, or nested resource endpoint must verify `IsAuthenticated` and board role (`can_view_board`, `can_edit_board`, or `can_manage_board` in `boards/permissions.py`), including **destination** objects on moves/reassignments.
 - **Do not break existing API contracts** without explicit user approval.
 - **Consider multi-user concurrency:**

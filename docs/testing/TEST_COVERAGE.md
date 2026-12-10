@@ -7,7 +7,7 @@
 ## 0. Latest Baseline Execution (2026-12-10)
 - **Django System Check (`manage.py check`):** Passed (`0` issues).
 - **Django Test Suite (`manage.py test --verbosity=2` against PostgreSQL):** **Passed — 16/16 tests** (`8` in `SharedBoardRBACTests`, `3` in `RealtimeBoardSyncTests`, `5` in `TaskRichTextDescriptionTests`; `129.760s`). *(Requires running outside the sandbox to reach host PostgreSQL on `localhost:5432`.)*
-- **Frontend (`npm test`, `npm run build`, `npm run lint`):** Vitest (`^5.1.2`) + `@testing-library/react` (`^16.3.3`) + `@testing-library/jest-dom` (`^8.0.0`) + `jsdom` (`^29.1.1`) are installed. `10/10` tests in `src/lib/richText.test.ts`, `src/components/kanban/TaskCard.test.tsx`, and `src/components/kanban/TaskDetailDrawer.test.tsx` passed (`npm test`), `npm run build` passed (main chunk `575.03 kB` + lazy `RichTextEditor` chunk `407.72 kB`), and `npm run lint` passed. (`jest` and `@testing-library/user-event` are not installed.)
+- **Frontend (`npm test`, `npm run build`, `npm run lint`, `npx tsc --noEmit`):** Vitest (`^5.1.2`) + `@testing-library/react` (`^16.3.3`) + `@testing-library/jest-dom` (`^8.0.0`) + `jsdom` (`^29.1.1`) are installed. `14/14` tests in `src/lib/richText.test.ts`, `src/components/AuthGuard.test.tsx`, `src/components/kanban/TaskCard.test.tsx`, and `src/components/kanban/TaskDetailDrawer.test.tsx` passed (`npm test`), `npm run build` (`next build --webpack`) passed across all 8 routes, `npx tsc --noEmit` passed, and `npm run lint` passed. (`jest` and `@testing-library/user-event` are not installed.)
 
 ---
 

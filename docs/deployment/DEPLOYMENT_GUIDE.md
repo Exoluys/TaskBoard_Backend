@@ -5,9 +5,9 @@
 ---
 
 ## 1. Frontend
-- `taskboard_frontend/vercel.json` configures SPA rewrites (`/(.*) -> /index.html`) for **Vercel** deployment.
-- Build command: `npm run build` (`tsc -b && vite build`), output directory: `dist/`.
-- Set `VITE_API_BASE_URL` to the production HTTPS backend URL (WebSocket URL is derived automatically as `wss://`).
+- Deployed as a **Next.js App Router** application on **Vercel** (auto-detected; no SPA `vercel.json` rewrite needed).
+- Build command: `npm run build` (`next build --webpack`), start command: `npm start` (`next start`).
+- Set `NEXT_PUBLIC_API_BASE_URL` to the production HTTPS backend URL (WebSocket URL is derived automatically as `wss://`).
 
 ## 2. Backend
 - Must run as an **ASGI** server (`daphne backend.asgi:application` or `uvicorn`), **not** WSGI, because WebSockets (`boards.routing.websocket_urlpatterns`) require ASGI.

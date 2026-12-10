@@ -1,6 +1,6 @@
 # Kanly — Forest Minimal Design System
 
-> **Purpose:** Authoritative reference of Kanly's verified CSS tokens, typography, spacing, borders, and shadows from `taskboard_frontend/src/index.css` and `taskboard_frontend/index.html`.
+> **Purpose:** Authoritative reference of Kanly's verified CSS tokens, typography, spacing, borders, and shadows from `taskboard_frontend/src/app/globals.css` and `taskboard_frontend/src/app/layout.tsx`.
 
 ---
 
@@ -46,7 +46,7 @@
 
 ## 3. Typography, Radii & Shadows
 
-- **Font Family:** `'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif` (loaded from Google Fonts in `index.html`, weights 400, 500, 600, 700).
+- **Font Family:** `'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif` (loaded from Google Fonts in `src/app/layout.tsx`, weights 400, 500, 600, 700).
 - **Utility Classes:** `.tabular-nums` (`font-variant-numeric: tabular-nums`), `.eyebrow` (`0.6875rem`, weight 600, uppercase, `0.08em` tracking).
 - **Border Radii:** `--radius-sm: 6px`, `--radius-md: 8px`, `--radius-lg: 10px`.
 - **Shadows:**

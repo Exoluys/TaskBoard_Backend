@@ -22,14 +22,15 @@ All versions below are verified directly from `taskboard_backend/requirements.tx
 - **CORS:** `django-cors-headers` `4.9.0` (allows `x-board-revision` custom header)
 
 ### Frontend (`taskboard_frontend/`)
-- **Framework / Build:** React `^19.3.1`, TypeScript `~6.0.3`, Vite `^8.3.6`
-- **Routing:** `@tanstack/react-router` `^1.170.46` (code-based route tree in `src/App.tsx`)
-- **Server State:** `@tanstack/react-query` `^5.107.2`
+- **Framework / Build:** Next.js `^16.5.1` (App Router), React `^19.3.1`, TypeScript `~6.0.3`
+- **Routing:** Next.js App Router (`src/app/`)
+- **Server State:** `@tanstack/react-query` `^5.107.2` (`src/components/Providers.tsx`)
 - **HTTP Client:** `axios` `^1.21.1`
 - **Drag & Drop:** `@dnd-kit/core` `^6.3.1`, `@dnd-kit/sortable` `^10.0.0`, `@dnd-kit/utilities` `^3.2.2`
-- **Styling:** Tailwind CSS `^4.3.5` (`@tailwindcss/vite`) + custom CSS tokens in `src/index.css`
+- **Rich Text:** `@tiptap/react` `^3.35.2` + `@tiptap/starter-kit`
+- **Styling:** Forest Minimal CSS tokens & utility classes in `src/app/globals.css`
 - **Toasts:** `sonner` `^2.0.8`
-- **Hosting Config:** `vercel.json` SPA rewrite to `/index.html`
+- **Hosting Config:** Vercel (Next.js App Router auto-detected)
 
 ---
 
@@ -45,13 +46,14 @@ TaskBoard/
 │   ├── boards/               # Board & BoardMember models, RBAC, WebSocket consumer & sync
 │   ├── columns/              # Column model, CRUD & reorder APIs
 │   └── tasks/                # Task model, CRUD & move APIs
-└── taskboard_frontend/       # React + TypeScript + Vite SPA
+└── taskboard_frontend/       # Next.js App Router + TypeScript + TanStack Query frontend
     └── src/
         ├── api/              # Axios client & typed endpoint wrappers
-        ├── components/       # AppShell, Sidebar, UI primitives, Kanban components
-        ├── hooks/            # useBoardRealtime WebSocket hook
-        ├── lib/              # auth storage, boardSync reducer, date helpers
-        ├── pages/            # Auth, Dashboard, Boards, BoardWorkspace, BoardMembers, Settings
+        ├── app/              # Next.js App Router pages, layout, globals.css
+        ├── components/       # AppShell, Sidebar, Providers, AuthGuard, UI primitives, Kanban
+        ├── hooks/            # useBoardRealtime WebSocket hook, useIsClient
+        ├── lib/              # auth storage, boardSync reducer, date & richText helpers
+        ├── views/            # Client view components (Auth, Dashboard, Boards, Settings)
         └── types/            # TypeScript API & WebSocket event interfaces
 ```
 

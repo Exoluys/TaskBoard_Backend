@@ -25,7 +25,7 @@
    ```bash
    npm install
    ```
-2. Start Vite dev server (default `http://localhost:5173`):
+2. Start Next.js dev server (default `http://localhost:3000`):
    ```bash
    npm run dev
    ```

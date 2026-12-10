@@ -9,7 +9,7 @@
 - **WebSocket & Concurrency Tests:** `django.test.TransactionTestCase` with `channels.testing.WebsocketCommunicator` against `backend.asgi.application`, as implemented in `boards/test_realtime.py`. (`TransactionTestCase` is required so `transaction.on_commit()` hooks fire during tests.)
 
 ## 2. Frontend Testing Approach
-- **Actual Stack (`taskboard_frontend/package.json`):** React `^19.3.1` + TypeScript `~6.0.3` + Vite `^8.3.6` + TanStack Router (managed with `npm` / `package-lock.json`). *(Not Next.js.)*
+- **Actual Stack (`taskboard_frontend/package.json`):** Next.js `^16.5.1` (App Router) + React `^19.3.1` + TypeScript `~6.0.3` + TanStack Query (managed with `npm` / `package-lock.json`, `vitest.config.ts` for Vitest).
 - **Installed Tools:**
   - `vitest` (`^5.1.2`) — test runner (`npm test` -> `vitest run --environment jsdom`)
   - `@testing-library/react` (`^16.3.3`) — component testing

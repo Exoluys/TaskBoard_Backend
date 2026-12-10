@@ -25,7 +25,7 @@ Every developer and AI coding agent **must** read these documents in order befor
 
 ### Architecture (`architecture/`)
 - [SYSTEM_ARCHITECTURE.md](./architecture/SYSTEM_ARCHITECTURE.md) — End-to-end topology and communication flows
-- [FRONTEND_ARCHITECTURE.md](./architecture/FRONTEND_ARCHITECTURE.md) — React + Vite + TanStack Router/Query + dnd-kit architecture
+- [FRONTEND_ARCHITECTURE.md](./architecture/FRONTEND_ARCHITECTURE.md) — Next.js App Router + TanStack Query + dnd-kit architecture
 - [BACKEND_ARCHITECTURE.md](./architecture/BACKEND_ARCHITECTURE.md) — Django + DRF + Channels app structure
 - [DATABASE_ARCHITECTURE.md](./architecture/DATABASE_ARCHITECTURE.md) — PostgreSQL + Django ORM data layer & locking strategy
 - [AUTHENTICATION.md](./architecture/AUTHENTICATION.md) — Knox token auth for HTTP and WebSockets
@@ -72,7 +72,7 @@ Every developer and AI coding agent **must** read these documents in order befor
 
 ### Deployment (`deployment/`)
 - [ENVIRONMENT_SETUP.md](./deployment/ENVIRONMENT_SETUP.md) — Environment variables and `.env` configuration
-- [LOCAL_DEVELOPMENT.md](./deployment/LOCAL_DEVELOPMENT.md) — Running PostgreSQL, Daphne/Django, and Vite locally
+- [LOCAL_DEVELOPMENT.md](./deployment/LOCAL_DEVELOPMENT.md) — Running PostgreSQL, Daphne/Django, and Next.js locally
 - [DEPLOYMENT_GUIDE.md](./deployment/DEPLOYMENT_GUIDE.md) — Production architecture (Vercel + ASGI/Daphne + Redis)
 - [PRODUCTION_CHECKLIST.md](./deployment/PRODUCTION_CHECKLIST.md) — Pre-launch security and infra checklist
 

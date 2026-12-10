@@ -1,26 +1,27 @@
 # Frontend Architecture
 
-> **Purpose:** Document the React SPA architecture in `taskboard_frontend/src/`.
+> **Purpose:** Document the Next.js App Router + TanStack Query architecture in `taskboard_frontend/src/`.
 
 ---
 
 ## 1. Entry Point & Routing
 
-- **Entry:** `src/main.tsx` mounts `<App />` (`src/App.tsx`).
-- **Router:** TanStack Router (`createRouter`) with code-based routes in `src/App.tsx`:
-  - `/` -> redirects to `/dashboard` if `getAuthToken()` is present, else `/login`
-  - `/login` (`LoginPage`), `/register` (`RegisterPage`) — guarded by `requireGuest`
-  - `/dashboard` (`DashboardPage`), `/boards` (`BoardsPage`), `/boards/$boardId` (`BoardWorkspacePage`), `/boards/$boardId/members` (`BoardMembersPage`), `/settings` (`AccountSettingsPage`) — guarded by `requireAuth`
+- **Entry:** `src/app/layout.tsx` (Server Component) wraps the app in `src/components/Providers.tsx` (`"use client"`, `QueryClientProvider` + `Toaster`) and loads `src/app/globals.css`.
+- **Router:** Next.js App Router (`src/app/`):
+  - `/` (`src/app/page.tsx`) -> redirects to `/dashboard` if `getAuthToken()` is present, else `/login`
+  - `/login` (`src/app/login/page.tsx`), `/register` (`src/app/register/page.tsx`) — guarded by `RequireGuest` (`src/components/AuthGuard.tsx`)
+  - `/dashboard` (`src/app/dashboard/page.tsx`), `/boards` (`src/app/boards/page.tsx`), `/boards/[boardId]` (`src/app/boards/[boardId]/page.tsx`), `/boards/[boardId]/members` (`src/app/boards/[boardId]/members/page.tsx`), `/settings` (`src/app/settings/page.tsx`) — guarded by `RequireAuth` (`src/components/AuthGuard.tsx`)
+  - Views live in `src/views/` as Client Components (`"use client"`).
 
 ---
 
 ## 2. Data Fetching & Caching
 
-- **HTTP Client (`src/api/client.ts`):** Axios instance (`apiClient`) with `baseURL = VITE_API_BASE_URL || 'http://127.0.0.1:8000'`.
+- **HTTP Client (`src/api/client.ts`):** Axios instance (`apiClient`) with `baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000'`.
   - Request interceptor injects `Authorization: Token <token>` from `getAuthToken()`.
   - Response interceptor catches `401` (except on `/login/` and `/register/`), clears `localStorage`/`sessionStorage`, and redirects to `/login`.
 - **Typed Endpoints (`src/api/endpoints.ts`):** `authApi`, `boardsApi`, `membersApi`, `columnsApi`, `tasksApi`.
-- **TanStack Query (`src/App.tsx`):** `QueryClient` configured with `retry: 1`, `refetchOnWindowFocus: false`.
+- **TanStack Query (`src/components/Providers.tsx`):** `QueryClient` instantiated per browser session via `useState` with `retry: 1`, `refetchOnWindowFocus: false`.
 
 ---
 
@@ -38,6 +39,6 @@
 ## 4. Known Frontend Architectural Issues
 
 1. **Redundant Refetches:** Mutations in `BoardWorkspacePage.tsx` and `TaskDetailDrawer.tsx` call `invalidateQueries(['board-detail', boardId])` even though the actor also receives the WebSocket broadcast.
-2. **Drawer Form Wipe:** `TaskDetailDrawer.tsx` keys `TaskDetailForm` by `${task.id}-${task.updated_at}`. Remote `task.updated` events change `updated_at`, unmounting the form and discarding unsaved local edits.
+2. **Drawer Conflict Handling:** `TaskDetailDrawer.tsx` keys `TaskDetailForm` by `task.id` (preserving unsaved local edits across remote `task.updated` events).
 3. **N+1 Queries on Boards List:** `BoardsPage.tsx` uses `useQueries` to call `membersApi.list(board.id)` once per owned board solely to count members.
 4. **Non-Atomic Move + Edit:** `TaskDetailDrawer.tsx` issues `tasksApi.move()` then `tasksApi.update()` sequentially, assuming `boardRevision + 1`.

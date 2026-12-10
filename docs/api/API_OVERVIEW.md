@@ -6,7 +6,7 @@
 
 ## 1. Base URL & Format
 
-- **Local Base URL:** `http://127.0.0.1:8000` (configured via `VITE_API_BASE_URL` in `taskboard_frontend/.env`).
+- **Local Base URL:** `http://127.0.0.1:8000` (configured via `NEXT_PUBLIC_API_BASE_URL` in `taskboard_frontend/.env`).
 - **Content Type:** `application/json`.
 - **Pagination:** None currently configured; all list endpoints return raw JSON arrays.
 

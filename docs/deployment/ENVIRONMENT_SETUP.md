@@ -13,9 +13,9 @@ Parsed via `python-decouple` in `backend/settings.py`:
 | `SECRET_KEY` | Prod | `django-insecure-...` | Django cryptographic signing key |
 | `DEBUG` | No | `True` | Boolean (`True`/`False`) |
 | `ALLOWED_HOSTS` | Prod | `127.0.0.1,localhost` | Comma-separated hostnames |
-| `CORS_ALLOWED_ORIGINS` | No | `http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174` | Comma-separated allowed frontend origins |
+| `CORS_ALLOWED_ORIGINS` | No | `http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174` | Comma-separated allowed frontend origins |
 
 ## 2. Frontend (`taskboard_frontend/.env`)
 | Variable | Required | Default in `src/api/client.ts` | Description |
 |---|---|---|---|
-| `VITE_API_BASE_URL` | No | `http://127.0.0.1:8000` | Backend HTTP base URL (also converted to `ws://`/`wss://` for WebSockets) |
+| `NEXT_PUBLIC_API_BASE_URL` | No | `http://127.0.0.1:8000` | Backend HTTP base URL (also converted to `ws://`/`wss://` for WebSockets) |
