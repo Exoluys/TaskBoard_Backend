@@ -243,3 +243,202 @@ class TaskRichTextDescriptionTests(APITestCase):
         )
         with self.assertRaises(ValidationError):
             validate_and_sanitize_description(bad_checked)
+
+
+class TaskCompletionTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="comp-owner@example.com",
+            password="Password123!",
+            first_name="Comp",
+            last_name="Owner",
+        )
+        self.editor = User.objects.create_user(
+            email="comp-editor@example.com",
+            password="Password123!",
+            first_name="Comp",
+            last_name="Editor",
+        )
+        self.viewer = User.objects.create_user(
+            email="comp-viewer@example.com",
+            password="Password123!",
+            first_name="Comp",
+            last_name="Viewer",
+        )
+        self.outsider = User.objects.create_user(
+            email="comp-outsider@example.com",
+            password="Password123!",
+            first_name="Comp",
+            last_name="Outsider",
+        )
+        self.board = Board.objects.create(user=self.owner, name="Completion Board")
+        BoardMember.objects.create(board=self.board, user=self.editor, role="editor")
+        BoardMember.objects.create(board=self.board, user=self.viewer, role="viewer")
+        self.column = Column.objects.create(board=self.board, name="To Do", position=0)
+
+        self.t0 = Task.objects.create(column=self.column, title="Task 0", position=0)
+        self.t1 = Task.objects.create(column=self.column, title="Task 1", position=1)
+        self.t2 = Task.objects.create(column=self.column, title="Task 2", position=2)
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_complete_and_restore_task_ordering_and_idempotency(self):
+        client = self._client_for(self.owner)
+
+        # Complete t0 -> moves to bottom (position 2), t1 -> 0, t2 -> 1
+        res = client.post(f"/api/tasks/{self.t0.id}/complete/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertTrue(res.data["task"]["is_completed"])
+        self.assertIsNotNone(res.data["task"]["completed_at"])
+        self.assertEqual(res.data["task"]["position"], 2)
+
+        self.t1.refresh_from_db()
+        self.t2.refresh_from_db()
+        self.assertEqual(self.t1.position, 0)
+        self.assertEqual(self.t2.position, 1)
+
+        # Idempotent repeat complete
+        res_repeat = client.post(f"/api/tasks/{self.t0.id}/complete/")
+        self.assertEqual(res_repeat.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_repeat.data["details"], "Already completed")
+        self.assertEqual(res_repeat.data["task"]["position"], 2)
+
+        # Restore t0 -> placed after active tasks (still position 2 since t1, t2 are active)
+        res_restore = client.post(f"/api/tasks/{self.t0.id}/restore/")
+        self.assertEqual(res_restore.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_restore.data["task"]["is_completed"])
+        self.assertIsNone(res_restore.data["task"]["completed_at"])
+
+        # Idempotent repeat restore
+        res_restore_repeat = client.post(f"/api/tasks/{self.t0.id}/restore/")
+        self.assertEqual(res_restore_repeat.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_restore_repeat.data["details"], "Already active")
+
+    def test_permissions_for_complete_restore_and_listing(self):
+        # Unauthenticated
+        anon = APIClient()
+        self.assertEqual(anon.post(f"/api/tasks/{self.t0.id}/complete/").status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Viewer & outsider cannot complete or restore
+        for user in (self.viewer, self.outsider):
+            c = self._client_for(user)
+            self.assertEqual(c.post(f"/api/tasks/{self.t0.id}/complete/").status_code, status.HTTP_403_FORBIDDEN)
+            self.assertEqual(c.post(f"/api/tasks/{self.t0.id}/restore/").status_code, status.HTTP_403_FORBIDDEN)
+
+        # Editor can complete and restore
+        editor_client = self._client_for(self.editor)
+        self.assertEqual(editor_client.post(f"/api/tasks/{self.t0.id}/complete/").status_code, status.HTTP_200_OK)
+
+        # Outsider cannot see completed task in /api/tasks/
+        outsider_client = self._client_for(self.outsider)
+        outsider_tasks = outsider_client.get("/api/tasks/").data
+        self.assertEqual(len(outsider_tasks), 0)
+
+        # Viewer can see completed task in /api/tasks/
+        viewer_client = self._client_for(self.viewer)
+        viewer_tasks = viewer_client.get("/api/tasks/").data
+        self.assertEqual(len(viewer_tasks), 3)
+
+
+class TaskReminderAndNotificationTests(APITestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        self.now = timezone.now()
+        self.future_due = (self.now + timedelta(days=3)).replace(hour=12, minute=0, second=0, microsecond=0)
+        self.later_due = (self.now + timedelta(days=5)).replace(hour=12, minute=0, second=0, microsecond=0)
+        self.past_due = (self.now - timedelta(days=2)).replace(hour=12, minute=0, second=0, microsecond=0)
+
+        self.owner = User.objects.create_user(
+            email="rem-owner@example.com", password="Password123!", first_name="Rem", last_name="Owner"
+        )
+        self.editor = User.objects.create_user(
+            email="rem-editor@example.com", password="Password123!", first_name="Rem", last_name="Editor"
+        )
+        self.viewer = User.objects.create_user(
+            email="rem-viewer@example.com", password="Password123!", first_name="Rem", last_name="Viewer"
+        )
+        self.board = Board.objects.create(user=self.owner, name="Reminder Board")
+        BoardMember.objects.create(board=self.board, user=self.editor, role="editor")
+        BoardMember.objects.create(board=self.board, user=self.viewer, role="viewer")
+        self.column = Column.objects.create(board=self.board, name="To Do", position=0)
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_reminder_lifecycle_and_dispatch_idempotency(self):
+        from tasks.models import Notification, TaskReminder
+        from tasks.reminders import dispatch_due_reminders
+
+        client = self._client_for(self.owner)
+        res = client.post(
+            "/api/tasks/",
+            {"column": self.column.id, "title": "Due Task", "due_date": self.future_due.isoformat()},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        task_id = res.data["id"]
+
+        rem = TaskReminder.objects.get(task_id=task_id)
+        self.assertEqual(rem.status, "pending")
+        self.assertEqual(rem.remind_at.hour, 9)
+
+        # Update due_date -> updates remind_at
+        client.patch(f"/api/tasks/{task_id}/", {"due_date": self.later_due.isoformat()}, format="json")
+        rem.refresh_from_db()
+        self.assertEqual(rem.remind_at.date(), self.later_due.date())
+
+        # Complete task -> cancels pending reminder
+        client.post(f"/api/tasks/{task_id}/complete/")
+        rem.refresh_from_db()
+        self.assertEqual(rem.status, "cancelled")
+
+        # Restore task with future due_date -> reschedules pending reminder
+        client.post(f"/api/tasks/{task_id}/restore/")
+        rem.refresh_from_db()
+        self.assertEqual(rem.status, "pending")
+
+        # Dispatch at remind_at -> notifies owner & editor only (not viewer), and is idempotent
+        sent = dispatch_due_reminders(now=rem.remind_at)
+        self.assertEqual(sent, 1)
+        self.assertEqual(Notification.objects.filter(user=self.owner).count(), 1)
+        self.assertEqual(Notification.objects.filter(user=self.editor).count(), 1)
+        self.assertEqual(Notification.objects.filter(user=self.viewer).count(), 0)
+
+        # Second dispatch does not duplicate
+        self.assertEqual(dispatch_due_reminders(now=rem.remind_at), 0)
+        self.assertEqual(Notification.objects.count(), 2)
+
+        # Notification API & mark-read
+        notif_res = client.get("/api/tasks/notifications/")
+        self.assertEqual(notif_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(notif_res.data), 1)
+        notif_id = notif_res.data[0]["id"]
+
+        # Viewer cannot mark owner's notification read
+        viewer_client = self._client_for(self.viewer)
+        self.assertEqual(
+            viewer_client.post(f"/api/tasks/notifications/{notif_id}/read/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # Owner marks read
+        read_res = client.post(f"/api/tasks/notifications/{notif_id}/read/")
+        self.assertEqual(read_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(read_res.data["is_read"])
+
+    def test_restore_past_due_does_not_schedule_reminder(self):
+        from tasks.models import TaskReminder
+
+        client = self._client_for(self.owner)
+        task = Task.objects.create(column=self.column, title="Past Due", due_date=self.past_due, is_completed=True)
+        client.post(f"/api/tasks/{task.id}/restore/")
+        self.assertFalse(TaskReminder.objects.filter(task=task, status="pending").exists())

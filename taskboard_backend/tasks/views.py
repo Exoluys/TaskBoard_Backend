@@ -1,8 +1,10 @@
 from django.db import transaction
 from django.db.models import F
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.generics import (
+    GenericAPIView,
     ListCreateAPIView,
     RetrieveUpdateAPIView,
     RetrieveUpdateDestroyAPIView,
@@ -20,8 +22,13 @@ from boards.realtime import (
     lock_and_bump_board,
     publish_board_event,
 )
-from tasks.models import Task
-from tasks.task_serializers import TaskMoveSerializer, TaskSerializer
+from tasks.models import Notification, Task
+from tasks.reminders import sync_task_reminder
+from tasks.task_serializers import (
+    NotificationSerializer,
+    TaskMoveSerializer,
+    TaskSerializer,
+)
 
 
 class TaskListCreateApi(ListCreateAPIView):
@@ -49,6 +56,7 @@ class TaskListCreateApi(ListCreateAPIView):
             new_position = last_task.position + 1
 
         task = serializer.save(position=new_position)
+        sync_task_reminder(task)
         publish_board_event(
             board_id=locked_board.id,
             event_type="task.created",
@@ -73,6 +81,7 @@ class TaskDetailApi(RetrieveUpdateDestroyAPIView):
         expected_rev = extract_expected_revision(self.request)
         locked_board = lock_and_bump_board(serializer.instance.column.board_id, expected_rev)
         task = serializer.save()
+        sync_task_reminder(task)
         publish_board_event(
             board_id=locked_board.id,
             event_type="task.updated",
@@ -217,3 +226,181 @@ class TaskMoveApi(RetrieveUpdateAPIView):
             "revision": locked_board.revision,
             "task": TaskSerializer(task).data,
         })
+
+
+class TaskCompleteApi(GenericAPIView):
+    queryset = Task.objects.select_related("column__board")
+    permission_classes = [IsAuthenticated, CanEditBoardContentOrReadOnly]
+    serializer_class = TaskSerializer
+
+    def post(self, request, *args, **kwargs):
+        task = self.get_object()
+        board_id = task.column.board_id
+        expected_rev = extract_expected_revision(request)
+
+        with transaction.atomic():
+            locked_board = lock_and_bump_board(board_id, expected_rev)
+            task = Task.objects.select_for_update().select_related("column").get(id=task.id)
+
+            if task.is_completed:
+                return Response({
+                    "details": "Already completed",
+                    "revision": locked_board.revision,
+                    "task": TaskSerializer(task).data,
+                })
+
+            old_position = task.position
+            last_pos = Task.objects.filter(column=task.column).count() - 1
+            if last_pos < 0:
+                last_pos = 0
+
+            if old_position < last_pos:
+                Task.objects.filter(
+                    column=task.column,
+                    position__gt=old_position,
+                ).update(position=F("position") - 1)
+
+            task.position = last_pos
+            task.is_completed = True
+            task.completed_at = timezone.now()
+            task.save()
+            sync_task_reminder(task)
+
+            affected_columns = [
+                {
+                    "id": task.column_id,
+                    "task_positions": list(
+                        Task.objects.filter(column_id=task.column_id)
+                        .order_by("position")
+                        .values("id", "position")
+                    ),
+                }
+            ]
+
+            publish_board_event(
+                board_id=board_id,
+                event_type="task.moved",
+                revision=locked_board.revision,
+                resource_id=task.id,
+                actor_id=request.user.id,
+                data={
+                    "task": TaskSerializer(task).data,
+                    "affected_columns": affected_columns,
+                },
+            )
+
+        return Response({
+            "details": "Task completed",
+            "revision": locked_board.revision,
+            "task": TaskSerializer(task).data,
+        })
+
+
+class TaskRestoreApi(GenericAPIView):
+    queryset = Task.objects.select_related("column__board")
+    permission_classes = [IsAuthenticated, CanEditBoardContentOrReadOnly]
+    serializer_class = TaskSerializer
+
+    def post(self, request, *args, **kwargs):
+        task = self.get_object()
+        board_id = task.column.board_id
+        expected_rev = extract_expected_revision(request)
+
+        with transaction.atomic():
+            locked_board = lock_and_bump_board(board_id, expected_rev)
+            task = Task.objects.select_for_update().select_related("column").get(id=task.id)
+
+            if not task.is_completed:
+                return Response({
+                    "details": "Already active",
+                    "revision": locked_board.revision,
+                    "task": TaskSerializer(task).data,
+                })
+
+            old_position = task.position
+            # Place restored task at the end of active tasks in the column
+            active_count = Task.objects.filter(column=task.column, is_completed=False).count()
+            target_position = active_count
+
+            if target_position < old_position:
+                Task.objects.filter(
+                    column=task.column,
+                    position__gte=target_position,
+                    position__lt=old_position,
+                ).update(position=F("position") + 1)
+            elif target_position > old_position:
+                Task.objects.filter(
+                    column=task.column,
+                    position__gt=old_position,
+                    position__lte=target_position,
+                ).update(position=F("position") - 1)
+
+            task.position = target_position
+            task.is_completed = False
+            task.completed_at = None
+            task.save()
+            sync_task_reminder(task)
+
+            affected_columns = [
+                {
+                    "id": task.column_id,
+                    "task_positions": list(
+                        Task.objects.filter(column_id=task.column_id)
+                        .order_by("position")
+                        .values("id", "position")
+                    ),
+                }
+            ]
+
+            publish_board_event(
+                board_id=board_id,
+                event_type="task.moved",
+                revision=locked_board.revision,
+                resource_id=task.id,
+                actor_id=request.user.id,
+                data={
+                    "task": TaskSerializer(task).data,
+                    "affected_columns": affected_columns,
+                },
+            )
+
+        return Response({
+            "details": "Task restored",
+            "revision": locked_board.revision,
+            "task": TaskSerializer(task).data,
+        })
+
+
+class NotificationListApi(ListCreateAPIView):
+    http_method_names = ["get"]
+    serializer_class = NotificationSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Notification.objects.filter(user=self.request.user).select_related("task", "board")[:50]
+
+
+class NotificationMarkReadApi(GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        notif = Notification.objects.filter(id=pk, user=request.user).first()
+        if not notif:
+            return Response({"details": "Not found"}, status=status.HTTP_404_NOT_FOUND)
+        if not notif.is_read:
+            notif.is_read = True
+            notif.read_at = timezone.now()
+            notif.save(update_fields=["is_read", "read_at"])
+        return Response(NotificationSerializer(notif).data)
+
+
+class NotificationMarkAllReadApi(GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        now = timezone.now()
+        updated = Notification.objects.filter(user=request.user, is_read=False).update(
+            is_read=True,
+            read_at=now,
+        )
+        return Response({"updated": updated})

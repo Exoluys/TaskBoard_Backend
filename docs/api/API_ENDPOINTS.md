@@ -63,3 +63,8 @@ Source: `tasks/urls.py`, `tasks/views.py`, `tasks/task_serializers.py`
 | `PATCH` / `PUT` | `/api/tasks/<pk>/` | Update task | `{title?, description?, priority?, due_date?, expected_revision?}` *(Bug: `column` also writable)* | `200`: `Task` (emits `task.updated`) |
 | `DELETE` | `/api/tasks/<pk>/` | Delete task & shift positions | Header `X-Board-Revision?` | `204` (emits `task.deleted`) |
 | `PATCH` / `PUT` | `/api/tasks/<pk>/move/` | Move/reorder task | `{column, position, expected_revision?}` | `200`: `{details, revision, task}` (emits `task.moved`) |
+| `POST` | `/api/tasks/<pk>/complete/` | Mark task completed & move to bottom | `{expected_revision?}` | `200`: `{details, revision, task}` (emits `task.moved`) |
+| `POST` | `/api/tasks/<pk>/restore/` | Restore completed task to active | `{expected_revision?}` | `200`: `{details, revision, task}` (emits `task.moved`) |
+| `GET` | `/api/tasks/notifications/` | List current user's notifications | — | `200`: `Notification[]` |
+| `POST` | `/api/tasks/notifications/<pk>/read/` | Mark notification as read | — | `200`: `Notification` |
+| `POST` | `/api/tasks/notifications/read-all/` | Mark all unread notifications as read | — | `200`: `{updated}` |

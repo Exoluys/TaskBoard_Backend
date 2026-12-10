@@ -8,6 +8,15 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-10 — Automatic Task Due-Date Reminders & In-App Notifications
+- **Added (Backend):** `TaskReminder` and `Notification` models (`tasks/migrations/0003_notification_taskreminder.py`), `tasks/reminders.py` (9:00 AM configured-timezone scheduling, `select_for_update(skip_locked=True)` atomic dispatch to board owner + editors), `send_due_reminders` management command, notification endpoints (`/api/tasks/notifications/`), and `TaskReminderAndNotificationTests`.
+- **Added (Frontend):** `NotificationBell.tsx` in `AppShell.tsx` top bar with unread count, notification list, mark-as-read, and board navigation.
+
+### 2026-12-10 — Task Completion, Completed Tasks Page & Overdue Management
+- **Added (Backend):** `Task.is_completed` and `Task.completed_at` (`tasks/migrations/0002_task_completed_at_task_is_completed.py`), `TaskCompleteApi` (`POST /api/tasks/<pk>/complete/`), `TaskRestoreApi` (`POST /api/tasks/<pk>/restore/`), and `TaskCompletionTests` (`tasks/tests.py`).
+- **Added (Frontend):** `getDueDateStatus` (`src/lib/date.ts`, `src/lib/date.test.ts`), `/completed-tasks` sidebar route (`src/app/completed-tasks/page.tsx`, `src/views/tasks/CompletedTasksPage.tsx`), Dashboard Overdue Tasks section (`DashboardPage.tsx`), and board task filters (`All`, `Overdue`, `Due today`, `Upcoming`, `Completed`) in `BoardWorkspacePage.tsx`.
+- **Changed (Frontend):** Added completion checkmark toggle, subdued completed styling, and overdue/due-today badges to `TaskCard.tsx`, disabled dragging on completed tasks in `SortableTaskCard.tsx`, and added live due-date status badges to `TaskDetailDrawer.tsx`.
+
 ### 2026-12-10 — Rich-Text Task Descriptions (Tiptap)
 - **Added (Frontend):** `RichTextEditor.tsx` (Tiptap with StarterKit, Underline, Link, TaskList, TaskItem, Placeholder) in Forest Minimal styling (`src/index.css`), `src/lib/richText.ts` (sanitization, plain-text conversion, card preview), and Vitest unit/component tests (`src/lib/richText.test.ts`, `src/components/kanban/TaskDetailDrawer.test.tsx`).
 - **Changed (Frontend):** Widened Kanban columns and cards via `--kanban-col-width` (`344px` desktop, responsive below `520px`), removed height clamping on `.task-card-rich-preview` so cards expand naturally for rich-text descriptions, and matched `DragOverlay` / skeleton widths in `BoardWorkspacePage.tsx`.

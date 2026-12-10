@@ -79,6 +79,8 @@
 | `description` | `TextField` | `blank=True` |
 | `priority` | `CharField(max_length=20)` | Choices: `low`, `medium`, `high`, `urgent`; `default="low"` |
 | `due_date` | `DateTimeField` | `null=True, blank=True` |
+| `is_completed` | `BooleanField` | `default=False`, `db_index=True` |
+| `completed_at` | `DateTimeField` | `null=True, blank=True` |
 | `created_at` | `DateTimeField` | `auto_now_add=True` |
 | `updated_at` | `DateTimeField` | `auto_now=True` |
 

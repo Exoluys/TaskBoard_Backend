@@ -11,7 +11,7 @@
 | Board RBAC (`owner`/`editor`/`viewer`) | **Implemented** | `boards/permissions.py`, `boards/tests.py` | `BoardMembersPage.tsx` has an outdated notice claiming owner-only enforcement. |
 | Board Members (by User ID) | **Partially Implemented** | `BoardMemberApi`, `BoardMembersPage.tsx` | No user search; returns user ID without name/email. |
 | Columns CRUD & DnD Reorder | **Implemented (Bug)** | `columns/views.py`, `BoardWorkspacePage.tsx` | `ColumnSerializer` leaves `board`/`position` writable on `PATCH`. |
-| Tasks CRUD & DnD Move | **Implemented (Rich-Text Upgraded)** | `tasks/views.py`, `tasks/rich_text.py`, `TaskDetailDrawer.tsx`, `RichTextEditor.tsx` | Tiptap rich-text descriptions with server-side sanitization & plain-text compatibility; `TaskDetailDrawer` now preserves unsaved edits on remote `task.updated`. Cross-board `column` `PATCH` bug remains. |
+| Tasks CRUD, DnD Move, Completion & Overdue | **Implemented** | `tasks/views.py`, `TaskCard.tsx`, `TaskDetailDrawer.tsx`, `BoardWorkspacePage.tsx`, `DashboardPage.tsx`, `CompletedTasksPage.tsx` | Supports `is_completed`/`completed_at`, `/complete/` & `/restore/` endpoints, due-date status indicators, board filters, Dashboard overdue section, and `/completed-tasks` page. Cross-board `column` `PATCH` bug remains. |
 | Real-Time WebSocket Sync | **Implemented (Gaps)** | `boards/consumers.py`, `useBoardRealtime.ts`, `boardSync.ts` | Single-process `InMemoryChannelLayer`; no revision-gap resync on live events. |
 | Task Assignees / Labels / Subtasks / Comments / Attachments | **Not Implemented** | — | Planned. |
 | Activity Log / Notifications / Invitations / Workspaces | **Not Implemented** | — | Planned. |
