@@ -81,6 +81,7 @@
 | `due_date` | `DateTimeField` | `null=True, blank=True` |
 | `is_completed` | `BooleanField` | `default=False`, `db_index=True` |
 | `completed_at` | `DateTimeField` | `null=True, blank=True` |
+| `labels` | `ManyToManyField(boards.Label)` | `blank=True`, `related_name="tasks"` (`0004_task_labels`) |
 | `created_at` | `DateTimeField` | `auto_now_add=True` |
 | `updated_at` | `DateTimeField` | `auto_now=True` |
 

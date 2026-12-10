@@ -30,6 +30,7 @@ class Task(models.Model):
     due_date = models.DateTimeField(null=True, blank=True)
     is_completed = models.BooleanField(default=False, db_index=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+    labels = models.ManyToManyField("boards.Label", blank=True, related_name="tasks")
 
     # For admin panel
     created_at = models.DateTimeField(auto_now_add=True)

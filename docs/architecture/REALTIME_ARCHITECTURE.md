@@ -22,7 +22,7 @@
 
 ## 2. Supported Event Types
 
-`connection.ready`, `access.revoked`, `board.updated`, `board.deleted`, `column.created`, `column.updated`, `column.deleted`, `column.moved`, `task.created`, `task.updated`, `task.deleted`, `task.moved`, `member.added`, `member.removed`, `member.role_changed`.
+`connection.ready`, `access.revoked`, `board.updated`, `board.deleted`, `column.created`, `column.updated`, `column.deleted`, `column.moved`, `task.created`, `task.updated`, `task.deleted`, `task.moved`, `member.added`, `member.removed`, `member.role_changed`, `label.created`, `label.updated`, `label.deleted`.
 
 ---
 

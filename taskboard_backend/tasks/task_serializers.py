@@ -1,13 +1,43 @@
 from rest_framework import serializers
 
+from boards.models import Label
 from columns.models import Column
 from .models import Notification, Task
 from .rich_text import validate_and_sanitize_description
 
 
+class TaskLabelSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Label
+        fields = ["id", "board", "name", "color"]
+        read_only_fields = fields
+
+
 class TaskSerializer(serializers.ModelSerializer):
+    labels = TaskLabelSerializer(many=True, read_only=True)
+    label_ids = serializers.PrimaryKeyRelatedField(
+        source="labels",
+        many=True,
+        queryset=Label.objects.all(),
+        write_only=True,
+        required=False,
+    )
+
     def validate_description(self, value: str) -> str:
         return validate_and_sanitize_description(value)
+
+    def validate(self, attrs):
+        labels = attrs.get("labels")
+        if labels is not None:
+            column = attrs.get("column") or (self.instance.column if self.instance else None)
+            if column is not None:
+                board_id = column.board_id
+                invalid = [lbl.id for lbl in labels if lbl.board_id != board_id]
+                if invalid:
+                    raise serializers.ValidationError(
+                        {"label_ids": "All labels must belong to the same board as the task."}
+                    )
+        return attrs
 
     class Meta:
         model = Task

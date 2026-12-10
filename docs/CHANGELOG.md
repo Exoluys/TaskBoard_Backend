@@ -8,6 +8,10 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-10 — Custom Labels (Board-Scoped)
+- **Added (Backend):** `boards.Label` model (`boards/migrations/0003_label.py`) with curated 6-color Forest Minimal palette & case-insensitive unique name per board, `Task.labels` M2M (`tasks/migrations/0004_task_labels.py`), `/api/boards/<board>/labels/` CRUD endpoints (`owner` + `editor` write, `viewer` read), `label_ids` validation on `TaskSerializer`, prefetching in `BoardDetailSpecificApi` & `TaskListCreateApi`, and `BoardLabelTests`.
+- **Added (Frontend):** `Label` type & `labelsApi`, `label.created`/`updated`/`deleted` handlers in `boardSync.ts`, compact label pills on `TaskCard.tsx`, label picker + inline label creator/deleter in `TaskDetailDrawer.tsx`, and label filtering in `BoardWorkspacePage.tsx`.
+
 ### 2026-12-10 — Automatic Task Due-Date Reminders & In-App Notifications
 - **Added (Backend):** `TaskReminder` and `Notification` models (`tasks/migrations/0003_notification_taskreminder.py`), `tasks/reminders.py` (9:00 AM configured-timezone scheduling, `select_for_update(skip_locked=True)` atomic dispatch to board owner + editors), `send_due_reminders` management command, notification endpoints (`/api/tasks/notifications/`), and `TaskReminderAndNotificationTests`.
 - **Added (Frontend):** `NotificationBell.tsx` in `AppShell.tsx` top bar with unread count, notification list, mark-as-read, and board navigation.

@@ -36,9 +36,11 @@ class TaskListCreateApi(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Task.objects.filter(
-            column__board__in=accessible_boards_qs(self.request.user)
-        ).select_related("column__board")
+        return (
+            Task.objects.filter(column__board__in=accessible_boards_qs(self.request.user))
+            .select_related("column__board")
+            .prefetch_related("labels")
+        )
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -72,9 +74,11 @@ class TaskDetailApi(RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAuthenticated, CanEditBoardContentOrReadOnly]
 
     def get_queryset(self):
-        return Task.objects.filter(
-            column__board__in=accessible_boards_qs(self.request.user)
-        ).select_related("column__board")
+        return (
+            Task.objects.filter(column__board__in=accessible_boards_qs(self.request.user))
+            .select_related("column__board")
+            .prefetch_related("labels")
+        )
 
     @transaction.atomic
     def perform_update(self, serializer):
@@ -119,9 +123,11 @@ class TaskMoveApi(RetrieveUpdateAPIView):
     permission_classes = [IsAuthenticated, CanEditBoardContentOrReadOnly]
 
     def get_queryset(self):
-        return Task.objects.filter(
-            column__board__in=accessible_boards_qs(self.request.user)
-        ).select_related("column__board")
+        return (
+            Task.objects.filter(column__board__in=accessible_boards_qs(self.request.user))
+            .select_related("column__board")
+            .prefetch_related("labels")
+        )
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):

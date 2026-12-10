@@ -12,12 +12,15 @@ from boards.board_serializers import (
     BoardMemberSerializer,
     BoardMembersSerializer,
     BoardSerializer,
+    LabelSerializer,
 )
-from boards.models import Board, BoardMember
+from boards.models import Board, BoardMember, Label
 from boards.permissions import (
     IsBoardOwnerOrReadOnly,
     accessible_boards_qs,
+    can_edit_board,
     can_manage_board,
+    can_view_board,
 )
 from boards.realtime import (
     extract_expected_revision,
@@ -89,7 +92,7 @@ class BoardDetailSpecificApi(RetrieveAPIView):
     permission_classes = [IsAuthenticated, IsBoardOwnerOrReadOnly]
 
     def get_queryset(self):
-        return _user_boards_qs(self.request.user).prefetch_related("columns__tasks")
+        return _user_boards_qs(self.request.user).prefetch_related("labels", "columns__tasks__labels")
 
 
 class BoardMemberApi(ListCreateAPIView):
@@ -248,4 +251,95 @@ class BoardMemberDetailApi(RetrieveUpdateDestroyAPIView):
             resource_id=member_id,
             actor_id=self.request.user.id,
             data={"user_ids": [removed_user_id]},
+        )
+
+
+class BoardLabelListCreateApi(ListCreateAPIView):
+    serializer_class = LabelSerializer
+    permission_classes = [IsAuthenticated]
+
+    def _get_board(self):
+        board = get_object_or_404(Board, id=self.kwargs["board"])
+        return board
+
+    def get_queryset(self):
+        board = self._get_board()
+        if not can_view_board(self.request.user, board):
+            raise PermissionDenied("You do not have access to this board")
+        return Label.objects.filter(board=board)
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["board"] = self._get_board()
+        return ctx
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        board = self._get_board()
+        if not can_edit_board(self.request.user, board):
+            raise PermissionDenied("You do not have permission to manage labels on this board")
+
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(board.id, expected_rev)
+        label = serializer.save(board=board)
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="label.created",
+            revision=locked_board.revision,
+            resource_id=label.id,
+            actor_id=self.request.user.id,
+            data={"label": LabelSerializer(label).data},
+        )
+
+
+class BoardLabelDetailApi(RetrieveUpdateDestroyAPIView):
+    serializer_class = LabelSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        board = get_object_or_404(Board, id=self.kwargs["board"])
+        if not can_view_board(self.request.user, board):
+            raise PermissionDenied("You do not have access to this board")
+        return Label.objects.filter(board=board)
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["board"] = get_object_or_404(Board, id=self.kwargs["board"])
+        return ctx
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        board = serializer.instance.board
+        if not can_edit_board(self.request.user, board):
+            raise PermissionDenied("You do not have permission to manage labels on this board")
+
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(board.id, expected_rev)
+        label = serializer.save()
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="label.updated",
+            revision=locked_board.revision,
+            resource_id=label.id,
+            actor_id=self.request.user.id,
+            data={"label": LabelSerializer(label).data},
+        )
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        board = instance.board
+        if not can_edit_board(self.request.user, board):
+            raise PermissionDenied("You do not have permission to manage labels on this board")
+
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(board.id, expected_rev)
+        label_id = instance.id
+        instance.delete()
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="label.deleted",
+            revision=locked_board.revision,
+            resource_id=label_id,
+            actor_id=self.request.user.id,
+            data={"label_id": label_id},
         )

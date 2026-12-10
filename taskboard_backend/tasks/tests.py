@@ -442,3 +442,115 @@ class TaskReminderAndNotificationTests(APITestCase):
         task = Task.objects.create(column=self.column, title="Past Due", due_date=self.past_due, is_completed=True)
         client.post(f"/api/tasks/{task.id}/restore/")
         self.assertFalse(TaskReminder.objects.filter(task=task, status="pending").exists())
+
+
+class BoardLabelTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="lbl-owner@example.com", password="Password123!", first_name="Lbl", last_name="Owner"
+        )
+        self.editor = User.objects.create_user(
+            email="lbl-editor@example.com", password="Password123!", first_name="Lbl", last_name="Editor"
+        )
+        self.viewer = User.objects.create_user(
+            email="lbl-viewer@example.com", password="Password123!", first_name="Lbl", last_name="Viewer"
+        )
+        self.outsider = User.objects.create_user(
+            email="lbl-outsider@example.com", password="Password123!", first_name="Lbl", last_name="Outsider"
+        )
+        self.board = Board.objects.create(user=self.owner, name="Label Board")
+        self.other_board = Board.objects.create(user=self.outsider, name="Other Board")
+        BoardMember.objects.create(board=self.board, user=self.editor, role="editor")
+        BoardMember.objects.create(board=self.board, user=self.viewer, role="viewer")
+        self.column = Column.objects.create(board=self.board, name="To Do", position=0)
+        self.task = Task.objects.create(column=self.column, title="Labeled Task", position=0)
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_label_crud_permissions_and_validation(self):
+        from boards.models import Label
+
+        owner_client = self._client_for(self.owner)
+        editor_client = self._client_for(self.editor)
+        viewer_client = self._client_for(self.viewer)
+        outsider_client = self._client_for(self.outsider)
+
+        # Owner & editor can create
+        res1 = owner_client.post(
+            f"/api/boards/{self.board.id}/labels/",
+            {"name": "Backend", "color": "#536B4F"},
+            format="json",
+        )
+        self.assertEqual(res1.status_code, status.HTTP_201_CREATED)
+        lbl_id = res1.data["id"]
+
+        res2 = editor_client.post(
+            f"/api/boards/{self.board.id}/labels/",
+            {"name": "Urgent", "color": "#8F3838"},
+            format="json",
+        )
+        self.assertEqual(res2.status_code, status.HTTP_201_CREATED)
+
+        # Case-insensitive duplicate rejected
+        dup_res = owner_client.post(
+            f"/api/boards/{self.board.id}/labels/",
+            {"name": "backend", "color": "#829777"},
+            format="json",
+        )
+        self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Arbitrary hex color rejected
+        bad_color = owner_client.post(
+            f"/api/boards/{self.board.id}/labels/",
+            {"name": "Neon", "color": "#FF00FF"},
+            format="json",
+        )
+        self.assertEqual(bad_color.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Viewer can list, cannot create/edit/delete
+        self.assertEqual(viewer_client.get(f"/api/boards/{self.board.id}/labels/").status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            viewer_client.post(
+                f"/api/boards/{self.board.id}/labels/", {"name": "V", "color": "#536B4F"}, format="json"
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            viewer_client.patch(
+                f"/api/boards/{self.board.id}/labels/{lbl_id}/", {"name": "X"}, format="json"
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Outsider has no access
+        self.assertEqual(
+            outsider_client.get(f"/api/boards/{self.board.id}/labels/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Assign label to task; cross-board label rejected
+        foreign_lbl = Label.objects.create(board=self.other_board, name="Foreign", color="#536B4F")
+        bad_assign = owner_client.patch(
+            f"/api/tasks/{self.task.id}/",
+            {"label_ids": [foreign_lbl.id]},
+            format="json",
+        )
+        self.assertEqual(bad_assign.status_code, status.HTTP_400_BAD_REQUEST)
+
+        good_assign = owner_client.patch(
+            f"/api/tasks/{self.task.id}/",
+            {"label_ids": [lbl_id]},
+            format="json",
+        )
+        self.assertEqual(good_assign.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(good_assign.data["labels"]), 1)
+
+        # Deleting label unlinks from task without deleting task
+        del_res = editor_client.delete(f"/api/boards/{self.board.id}/labels/{lbl_id}/")
+        self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.labels.count(), 0)

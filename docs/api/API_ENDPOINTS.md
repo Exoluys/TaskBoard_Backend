@@ -34,6 +34,8 @@ Source: `boards/urls.py`, `boards/views.py`, `boards/board_serializers.py`
 | `GET` | `/api/boards/<board>/members/<pk>/` | Get single member | — | `200`: `{id, user, role}` |
 | `PATCH` / `PUT` | `/api/boards/<board>/members/<pk>/` | Update single member role | `{role}` | `200`: `{id, user, role}` (emits `member.role_changed`) |
 | `DELETE` | `/api/boards/<board>/members/<pk>/` | Remove single member | — | `204` (emits `member.removed` + `access.revoked`) |
+| `GET` / `POST` | `/api/boards/<board>/labels/` | List or create board label | `{name, color, expected_revision?}` | `200` / `201`: `Label` (emits `label.created`) |
+| `PATCH` / `DELETE` | `/api/boards/<board>/labels/<pk>/` | Update or delete board label | `{name?, color?, expected_revision?}` | `200` / `204` (emits `label.updated` / `label.deleted`) |
 
 ---
 

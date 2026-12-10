@@ -13,5 +13,6 @@
 | Columns CRUD & DnD Reorder | **Implemented (Bug)** | `columns/views.py`, `BoardWorkspacePage.tsx` | `ColumnSerializer` leaves `board`/`position` writable on `PATCH`. |
 | Tasks CRUD, DnD Move, Completion & Overdue | **Implemented** | `tasks/views.py`, `TaskCard.tsx`, `TaskDetailDrawer.tsx`, `BoardWorkspacePage.tsx`, `DashboardPage.tsx`, `CompletedTasksPage.tsx` | Supports `is_completed`/`completed_at`, `/complete/` & `/restore/` endpoints, due-date status indicators, board filters, Dashboard overdue section, and `/completed-tasks` page. Cross-board `column` `PATCH` bug remains. |
 | Real-Time WebSocket Sync | **Implemented (Gaps)** | `boards/consumers.py`, `useBoardRealtime.ts`, `boardSync.ts` | Single-process `InMemoryChannelLayer`; no revision-gap resync on live events. |
-| Task Assignees / Labels / Subtasks / Comments / Attachments | **Not Implemented** | — | Planned. |
+| Custom Labels (Board-Scoped) | **Implemented** | `boards/models.py`, `boards/views.py`, `TaskCard.tsx`, `TaskDetailDrawer.tsx`, `BoardWorkspacePage.tsx` | Curated 6-color Forest Minimal palette, case-insensitive unique names per board, `owner`/`editor` CRUD, `viewer` read/filter, M2M task assignment, and `label.*` WebSocket sync. |
+| Task Assignees / Subtasks / Comments / Attachments | **Not Implemented** | — | Planned. |
 | Activity Log / Notifications / Invitations / Workspaces | **Not Implemented** | — | Planned. |
