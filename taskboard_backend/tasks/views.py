@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.generics import (
     GenericAPIView,
+    ListAPIView,
     ListCreateAPIView,
     RetrieveUpdateAPIView,
     RetrieveUpdateDestroyAPIView,
@@ -12,20 +13,30 @@ from rest_framework.generics import (
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from django.shortcuts import get_object_or_404
 from boards.permissions import (
     CanEditBoardContentOrReadOnly,
     accessible_boards_qs,
     can_edit_board,
+    can_manage_board,
+    can_view_board,
 )
 from boards.realtime import (
     extract_expected_revision,
     lock_and_bump_board,
     publish_board_event,
 )
-from tasks.models import Notification, Task
+from tasks.activity import (
+    diff_and_record_task_updates,
+    record_task_activity,
+    snapshot_task_state,
+)
+from tasks.models import Notification, Task, TaskActivity, TaskComment
 from tasks.reminders import sync_task_reminder
 from tasks.task_serializers import (
     NotificationSerializer,
+    TaskActivitySerializer,
+    TaskCommentSerializer,
     TaskMoveSerializer,
     TaskSerializer,
 )
@@ -59,6 +70,7 @@ class TaskListCreateApi(ListCreateAPIView):
 
         task = serializer.save(position=new_position)
         sync_task_reminder(task)
+        record_task_activity(task, self.request.user, "task.created", {"title": task.title})
         publish_board_event(
             board_id=locked_board.id,
             event_type="task.created",
@@ -84,8 +96,10 @@ class TaskDetailApi(RetrieveUpdateDestroyAPIView):
     def perform_update(self, serializer):
         expected_rev = extract_expected_revision(self.request)
         locked_board = lock_and_bump_board(serializer.instance.column.board_id, expected_rev)
+        old_state = snapshot_task_state(serializer.instance)
         task = serializer.save()
         sync_task_reminder(task)
+        diff_and_record_task_updates(old_state, task, self.request.user)
         publish_board_event(
             board_id=locked_board.id,
             event_type="task.updated",
@@ -203,6 +217,13 @@ class TaskMoveApi(RetrieveUpdateAPIView):
         task.column = new_column
         task.position = new_position
         task.save()
+        if old_column.id != new_column.id:
+            record_task_activity(
+                task,
+                request.user,
+                "task.moved",
+                {"from_column": old_column.name, "to_column": new_column.name},
+            )
 
         affected_col_ids = [old_column.id] if old_column.id == new_column.id else [old_column.id, new_column.id]
         affected_columns = [
@@ -271,6 +292,8 @@ class TaskCompleteApi(GenericAPIView):
             task.completed_at = timezone.now()
             task.save()
             sync_task_reminder(task)
+            record_task_activity(task, request.user, "task.restored")
+            record_task_activity(task, request.user, "task.completed")
 
             affected_columns = [
                 {
@@ -346,6 +369,9 @@ class TaskRestoreApi(GenericAPIView):
             task.completed_at = None
             task.save()
             sync_task_reminder(task)
+            record_task_activity(task, request.user, "task.restored")
+            record_task_activity(task, request.user, "task.restored")
+            record_task_activity(task, request.user, "task.completed")
 
             affected_columns = [
                 {
@@ -410,3 +436,103 @@ class NotificationMarkAllReadApi(GenericAPIView):
             read_at=now,
         )
         return Response({"updated": updated})
+
+
+class TaskCommentListCreateApi(ListCreateAPIView):
+    serializer_class = TaskCommentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def _get_task(self):
+        return get_object_or_404(Task.objects.select_related("column__board"), id=self.kwargs["task_id"])
+
+    def get_queryset(self):
+        task = self._get_task()
+        if not can_view_board(self.request.user, task.column.board):
+            raise PermissionDenied("You do not have access to this board")
+        return TaskComment.objects.filter(task=task).select_related("author")
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        task = self._get_task()
+        board = task.column.board
+        if not can_edit_board(self.request.user, board):
+            raise PermissionDenied("You do not have permission to comment on this board")
+
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(board.id, expected_rev)
+        comment = serializer.save(task=task, author=self.request.user)
+        record_task_activity(task, self.request.user, "comment.created")
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="comment.created",
+            revision=locked_board.revision,
+            resource_id=comment.id,
+            actor_id=self.request.user.id,
+            data={"task_id": task.id, "comment": TaskCommentSerializer(comment).data},
+        )
+
+
+class TaskCommentDetailApi(RetrieveUpdateDestroyAPIView):
+    serializer_class = TaskCommentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        task = get_object_or_404(Task.objects.select_related("column__board"), id=self.kwargs["task_id"])
+        if not can_view_board(self.request.user, task.column.board):
+            raise PermissionDenied("You do not have access to this board")
+        return TaskComment.objects.filter(task=task).select_related("author", "task__column__board")
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        comment = serializer.instance
+        board = comment.task.column.board
+        if comment.author_id != self.request.user.id or not can_edit_board(self.request.user, board):
+            raise PermissionDenied("You can only edit your own comments while you have edit access")
+
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(board.id, expected_rev)
+        updated = serializer.save()
+        record_task_activity(comment.task, self.request.user, "comment.updated")
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="comment.updated",
+            revision=locked_board.revision,
+            resource_id=updated.id,
+            actor_id=self.request.user.id,
+            data={"task_id": comment.task_id, "comment": TaskCommentSerializer(updated).data},
+        )
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        board = instance.task.column.board
+        is_author_with_edit = instance.author_id == self.request.user.id and can_edit_board(self.request.user, board)
+        is_owner = can_manage_board(self.request.user, board)
+        if not (is_author_with_edit or is_owner):
+            raise PermissionDenied("You do not have permission to delete this comment")
+
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(board.id, expected_rev)
+        comment_id = instance.id
+        task_id = instance.task_id
+        task_obj = instance.task
+        instance.delete()
+        record_task_activity(task_obj, self.request.user, "comment.deleted")
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="comment.deleted",
+            revision=locked_board.revision,
+            resource_id=comment_id,
+            actor_id=self.request.user.id,
+            data={"task_id": task_id, "comment_id": comment_id},
+        )
+
+
+class TaskActivityListApi(ListAPIView):
+    serializer_class = TaskActivitySerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        task = get_object_or_404(Task.objects.select_related("column__board"), id=self.kwargs["task_id"])
+        if not can_view_board(self.request.user, task.column.board):
+            raise PermissionDenied("You do not have access to this board")
+        return TaskActivity.objects.filter(task=task).select_related("actor")

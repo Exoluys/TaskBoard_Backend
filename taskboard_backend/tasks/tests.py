@@ -554,3 +554,164 @@ class BoardLabelTests(APITestCase):
         self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
         self.task.refresh_from_db()
         self.assertEqual(self.task.labels.count(), 0)
+
+
+class TaskCommentTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="cmt-owner@example.com", password="Password123!", first_name="Cmt", last_name="Owner"
+        )
+        self.editor = User.objects.create_user(
+            email="cmt-editor@example.com", password="Password123!", first_name="Cmt", last_name="Editor"
+        )
+        self.viewer = User.objects.create_user(
+            email="cmt-viewer@example.com", password="Password123!", first_name="Cmt", last_name="Viewer"
+        )
+        self.outsider = User.objects.create_user(
+            email="cmt-outsider@example.com", password="Password123!", first_name="Cmt", last_name="Outsider"
+        )
+        self.board = Board.objects.create(user=self.owner, name="Comment Board")
+        BoardMember.objects.create(board=self.board, user=self.editor, role="editor")
+        BoardMember.objects.create(board=self.board, user=self.viewer, role="viewer")
+        self.column = Column.objects.create(board=self.board, name="To Do", position=0)
+        self.task = Task.objects.create(column=self.column, title="Task 1", position=0)
+        self.other_task = Task.objects.create(column=self.column, title="Task 2", position=1)
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_comment_crud_permissions_moderation_and_cascade(self):
+        from tasks.models import TaskComment
+
+        owner_client = self._client_for(self.owner)
+        editor_client = self._client_for(self.editor)
+        viewer_client = self._client_for(self.viewer)
+        outsider_client = self._client_for(self.outsider)
+
+        # Validation: empty & >5000 chars rejected
+        self.assertEqual(
+            owner_client.post(f"/api/tasks/{self.task.id}/comments/", {"body": "   "}, format="json").status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            owner_client.post(
+                f"/api/tasks/{self.task.id}/comments/", {"body": "a" * 5001}, format="json"
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # Editor creates comment
+        res = editor_client.post(
+            f"/api/tasks/{self.task.id}/comments/", {"body": "  Hello world  "}, format="json"
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data["body"], "Hello world")
+        cmt_id = res.data["id"]
+
+        # Viewer can read, cannot create/edit/delete
+        self.assertEqual(viewer_client.get(f"/api/tasks/{self.task.id}/comments/").status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            viewer_client.post(f"/api/tasks/{self.task.id}/comments/", {"body": "Hi"}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Outsider has no access
+        self.assertEqual(
+            outsider_client.get(f"/api/tasks/{self.task.id}/comments/").status_code, status.HTTP_403_FORBIDDEN
+        )
+
+        # Cross-task access returns 404
+        self.assertEqual(
+            owner_client.get(f"/api/tasks/{self.other_task.id}/comments/{cmt_id}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # Owner cannot edit editor's comment, but can delete it for moderation
+        self.assertEqual(
+            owner_client.patch(
+                f"/api/tasks/{self.task.id}/comments/{cmt_id}/", {"body": "Hacked"}, format="json"
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            owner_client.delete(f"/api/tasks/{self.task.id}/comments/{cmt_id}/").status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        # Cascade delete when task is deleted
+        TaskComment.objects.create(task=self.task, author=self.owner, body="Cascade me")
+        self.task.delete()
+        self.assertEqual(TaskComment.objects.count(), 0)
+
+
+class TaskActivityTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="act-owner@example.com", password="Password123!", first_name="Act", last_name="Owner"
+        )
+        self.viewer = User.objects.create_user(
+            email="act-viewer@example.com", password="Password123!", first_name="Act", last_name="Viewer"
+        )
+        self.outsider = User.objects.create_user(
+            email="act-outsider@example.com", password="Password123!", first_name="Act", last_name="Outsider"
+        )
+        self.board = Board.objects.create(user=self.owner, name="Activity Board")
+        BoardMember.objects.create(board=self.board, user=self.viewer, role="viewer")
+        self.col1 = Column.objects.create(board=self.board, name="To Do", position=0)
+        self.col2 = Column.objects.create(board=self.board, name="Done", position=1)
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_activity_recording_permissions_and_immutability(self):
+        owner_client = self._client_for(self.owner)
+        viewer_client = self._client_for(self.viewer)
+        outsider_client = self._client_for(self.outsider)
+
+        # Create task -> task.created
+        res = owner_client.post(
+            "/api/tasks/", {"column": self.col1.id, "title": "Init"}, format="json"
+        )
+        task_id = res.data["id"]
+
+        # Update title & priority (no-op description) -> only 2 activities
+        owner_client.patch(
+            f"/api/tasks/{task_id}/", {"title": "Updated", "priority": "high"}, format="json"
+        )
+
+        # Move to col2 -> task.moved
+        owner_client.patch(
+            f"/api/tasks/{task_id}/move/", {"column": self.col2.id, "position": 0}, format="json"
+        )
+
+        # Complete & restore -> task.completed, task.restored
+        owner_client.post(f"/api/tasks/{task_id}/complete/")
+        owner_client.post(f"/api/tasks/{task_id}/restore/")
+
+        # Viewer can read newest-first; outsider gets 403
+        act_res = viewer_client.get(f"/api/tasks/{task_id}/activity/")
+        self.assertEqual(act_res.status_code, status.HTTP_200_OK)
+        actions = [a["action"] for a in act_res.data]
+        self.assertIn("task.restored", actions)
+        self.assertIn("task.created", actions)
+        self.assertIn("task.title_changed", actions)
+        self.assertIn("task.priority_changed", actions)
+        self.assertIn("task.moved", actions)
+        self.assertIn("task.completed", actions)
+
+        self.assertEqual(
+            outsider_client.get(f"/api/tasks/{task_id}/activity/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Immutable: POST rejected with 405
+        self.assertEqual(
+            owner_client.post(f"/api/tasks/{task_id}/activity/", {"action": "fake"}, format="json").status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )

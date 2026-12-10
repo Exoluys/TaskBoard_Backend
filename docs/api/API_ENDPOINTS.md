@@ -70,3 +70,6 @@ Source: `tasks/urls.py`, `tasks/views.py`, `tasks/task_serializers.py`
 | `GET` | `/api/tasks/notifications/` | List current user's notifications | — | `200`: `Notification[]` |
 | `POST` | `/api/tasks/notifications/<pk>/read/` | Mark notification as read | — | `200`: `Notification` |
 | `POST` | `/api/tasks/notifications/read-all/` | Mark all unread notifications as read | — | `200`: `{updated}` |
+| `GET` / `POST` | `/api/tasks/<task_id>/comments/` | List or create task comments | `{body, expected_revision?}` | `200` / `201`: `TaskComment` (emits `comment.created`) |
+| `PATCH` / `DELETE` | `/api/tasks/<task_id>/comments/<pk>/` | Edit (author) or delete (author/owner) comment | `{body?, expected_revision?}` | `200` / `204` (emits `comment.updated` / `comment.deleted`) |
+| `GET` | `/api/tasks/<task_id>/activity/` | List task activity timeline (newest-first) | — | `200`: `TaskActivity[]` |

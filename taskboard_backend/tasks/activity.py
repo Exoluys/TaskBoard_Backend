@@ -1,0 +1,64 @@
+from tasks.models import Task, TaskActivity
+
+
+def record_task_activity(task: Task, actor, action: str, metadata: dict | None = None) -> TaskActivity:
+    """Create an immutable activity log entry inside the caller's transaction."""
+    return TaskActivity.objects.create(
+        task=task,
+        actor=actor,
+        action=action,
+        metadata=metadata or {},
+    )
+
+
+def snapshot_task_state(task: Task) -> dict:
+    """Capture minimal comparable fields before a task update."""
+    return {
+        "title": task.title,
+        "description": task.description,
+        "priority": task.priority,
+        "due_date": task.due_date.isoformat() if task.due_date else None,
+        "labels": sorted(task.labels.values_list("name", flat=True)),
+    }
+
+
+def diff_and_record_task_updates(old_state: dict, task: Task, actor) -> None:
+    """Record only actual field changes without storing full description bodies."""
+    if task.title != old_state["title"]:
+        record_task_activity(
+            task,
+            actor,
+            "task.title_changed",
+            {"from": old_state["title"], "to": task.title},
+        )
+
+    if task.description != old_state["description"]:
+        record_task_activity(task, actor, "task.description_changed")
+
+    if task.priority != old_state["priority"]:
+        record_task_activity(
+            task,
+            actor,
+            "task.priority_changed",
+            {"from": old_state["priority"], "to": task.priority},
+        )
+
+    new_due = task.due_date.isoformat() if task.due_date else None
+    if new_due != old_state["due_date"]:
+        record_task_activity(
+            task,
+            actor,
+            "task.due_date_changed",
+            {"from": old_state["due_date"], "to": new_due},
+        )
+
+    new_labels = sorted(task.labels.values_list("name", flat=True))
+    if new_labels != old_state["labels"]:
+        added = [n for n in new_labels if n not in old_state["labels"]]
+        removed = [n for n in old_state["labels"] if n not in new_labels]
+        record_task_activity(
+            task,
+            actor,
+            "task.labels_changed",
+            {"added": added, "removed": removed},
+        )

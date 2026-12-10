@@ -1,8 +1,9 @@
 from rest_framework import serializers
 
+from django.contrib.auth import get_user_model
 from boards.models import Label
 from columns.models import Column
-from .models import Notification, Task
+from .models import Notification, Task, TaskActivity, TaskComment
 from .rich_text import validate_and_sanitize_description
 
 
@@ -10,6 +11,43 @@ class TaskLabelSerializer(serializers.ModelSerializer):
     class Meta:
         model = Label
         fields = ["id", "board", "name", "color"]
+        read_only_fields = fields
+
+
+class CommentAuthorSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = get_user_model()
+        fields = ["id", "email", "first_name", "last_name"]
+        read_only_fields = fields
+
+
+class TaskCommentSerializer(serializers.ModelSerializer):
+    author = CommentAuthorSerializer(read_only=True)
+    is_edited = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TaskComment
+        fields = ["id", "task", "author", "body", "created_at", "updated_at", "is_edited"]
+        read_only_fields = ["id", "task", "author", "created_at", "updated_at", "is_edited"]
+
+    def validate_body(self, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise serializers.ValidationError("Comment cannot be empty.")
+        if len(trimmed) > 5000:
+            raise serializers.ValidationError("Comment cannot exceed 5000 characters.")
+        return trimmed
+
+    def get_is_edited(self, obj: TaskComment) -> bool:
+        return (obj.updated_at - obj.created_at).total_seconds() > 1
+
+
+class TaskActivitySerializer(serializers.ModelSerializer):
+    actor = CommentAuthorSerializer(read_only=True)
+
+    class Meta:
+        model = TaskActivity
+        fields = ["id", "task", "actor", "action", "metadata", "created_at"]
         read_only_fields = fields
 
 
@@ -74,4 +112,41 @@ class NotificationSerializer(serializers.ModelSerializer):
             "read_at",
             "created_at",
         ]
+        read_only_fields = fields
+
+
+class CommentAuthorSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = get_user_model()
+        fields = ["id", "email", "first_name", "last_name"]
+        read_only_fields = fields
+
+
+class TaskCommentSerializer(serializers.ModelSerializer):
+    author = CommentAuthorSerializer(read_only=True)
+    is_edited = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TaskComment
+        fields = ["id", "task", "author", "body", "created_at", "updated_at", "is_edited"]
+        read_only_fields = ["id", "task", "author", "created_at", "updated_at", "is_edited"]
+
+    def validate_body(self, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise serializers.ValidationError("Comment cannot be empty.")
+        if len(trimmed) > 5000:
+            raise serializers.ValidationError("Comment cannot exceed 5000 characters.")
+        return trimmed
+
+    def get_is_edited(self, obj: TaskComment) -> bool:
+        return (obj.updated_at - obj.created_at).total_seconds() > 1
+
+
+class TaskActivitySerializer(serializers.ModelSerializer):
+    actor = CommentAuthorSerializer(read_only=True)
+
+    class Meta:
+        model = TaskActivity
+        fields = ["id", "task", "actor", "action", "metadata", "created_at"]
         read_only_fields = fields

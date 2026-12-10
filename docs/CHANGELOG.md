@@ -8,6 +8,14 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-10 — Task Activity History
+- **Added (Backend):** `tasks.TaskActivity` model (`tasks/migrations/0006_taskactivity.py`) with nullable `actor`, centralized `tasks/activity.py` diffing/recording service wired into task/comment/move/complete/restore views, `GET /api/tasks/<task_id>/activity/` (newest-first, read-only), and `TaskActivityTests`.
+- **Added (Frontend):** `TaskActivity` type & `activityApi`, `TaskActivityTimeline.tsx`, `Comments` / `Activity` tab switcher in `TaskDetailDrawer.tsx`, and live `['task-activity', taskId]` invalidation in `useBoardRealtime.ts`.
+
+### 2026-12-10 — Task Comments
+- **Added (Backend):** `tasks.TaskComment` model (`tasks/migrations/0005_taskcomment.py`), `TaskCommentSerializer` (plain text, trimmed, 5000-char max, `is_edited`), `/api/tasks/<task_id>/comments/` endpoints (`owner`/`editor` create, `viewer` read-only, author edit/delete, owner moderation delete), `comment.*` WebSocket events, and `TaskCommentTests`.
+- **Added (Frontend):** `TaskComment` type & `commentsApi`, `TaskComments.tsx` integrated into `TaskDetailDrawer.tsx`, and live `['task-comments', taskId]` invalidation in `useBoardRealtime.ts`.
+
 ### 2026-12-10 — Custom Labels (Board-Scoped)
 - **Added (Backend):** `boards.Label` model (`boards/migrations/0003_label.py`) with curated 6-color Forest Minimal palette & case-insensitive unique name per board, `Task.labels` M2M (`tasks/migrations/0004_task_labels.py`), `/api/boards/<board>/labels/` CRUD endpoints (`owner` + `editor` write, `viewer` read), `label_ids` validation on `TaskSerializer`, prefetching in `BoardDetailSpecificApi` & `TaskListCreateApi`, and `BoardLabelTests`.
 - **Added (Frontend):** `Label` type & `labelsApi`, `label.created`/`updated`/`deleted` handlers in `boardSync.ts`, compact label pills on `TaskCard.tsx`, label picker + inline label creator/deleter in `TaskDetailDrawer.tsx`, and label filtering in `BoardWorkspacePage.tsx`.
