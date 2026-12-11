@@ -3,7 +3,7 @@ from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from boards.models import BoardMember, Label
 from columns.models import Column
-from .models import Notification, Task, TaskActivity, TaskComment
+from .models import Notification, Task, TaskActivity, TaskAttachment, TaskComment
 from .rich_text import validate_and_sanitize_description
 
 
@@ -49,6 +49,56 @@ class TaskActivitySerializer(serializers.ModelSerializer):
         model = TaskActivity
         fields = ["id", "task", "actor", "action", "metadata", "created_at"]
         read_only_fields = fields
+
+
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+DISALLOWED_EXTENSIONS = {".exe", ".bat", ".cmd", ".sh", ".ps1", ".msi", ".dll", ".js", ".html", ".htm"}
+
+
+class TaskAttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by = CommentAuthorSerializer(read_only=True)
+    file_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TaskAttachment
+        fields = [
+            "id",
+            "task",
+            "uploaded_by",
+            "file",
+            "file_url",
+            "original_filename",
+            "content_type",
+            "file_size",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "task",
+            "uploaded_by",
+            "file_url",
+            "original_filename",
+            "content_type",
+            "file_size",
+            "created_at",
+        ]
+
+    def validate_file(self, value):
+        import os
+
+        if value.size > MAX_ATTACHMENT_BYTES:
+            raise serializers.ValidationError("File size cannot exceed 10 MB.")
+        _, ext = os.path.splitext(value.name or "")
+        if ext.lower() in DISALLOWED_EXTENSIONS:
+            raise serializers.ValidationError("This file type is not allowed.")
+        return value
+
+    def get_file_url(self, obj: TaskAttachment) -> str | None:
+        if not obj.file:
+            return None
+        request = self.context.get("request")
+        url = obj.file.url
+        return request.build_absolute_uri(url) if request else url
 
 
 class TaskSerializer(serializers.ModelSerializer):
@@ -189,3 +239,53 @@ class TaskActivitySerializer(serializers.ModelSerializer):
         model = TaskActivity
         fields = ["id", "task", "actor", "action", "metadata", "created_at"]
         read_only_fields = fields
+
+
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+DISALLOWED_EXTENSIONS = {".exe", ".bat", ".cmd", ".sh", ".ps1", ".msi", ".dll", ".js", ".html", ".htm"}
+
+
+class TaskAttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by = CommentAuthorSerializer(read_only=True)
+    file_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TaskAttachment
+        fields = [
+            "id",
+            "task",
+            "uploaded_by",
+            "file",
+            "file_url",
+            "original_filename",
+            "content_type",
+            "file_size",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "task",
+            "uploaded_by",
+            "file_url",
+            "original_filename",
+            "content_type",
+            "file_size",
+            "created_at",
+        ]
+
+    def validate_file(self, value):
+        import os
+
+        if value.size > MAX_ATTACHMENT_BYTES:
+            raise serializers.ValidationError("File size cannot exceed 10 MB.")
+        _, ext = os.path.splitext(value.name or "")
+        if ext.lower() in DISALLOWED_EXTENSIONS:
+            raise serializers.ValidationError("This file type is not allowed.")
+        return value
+
+    def get_file_url(self, obj: TaskAttachment) -> str | None:
+        if not obj.file:
+            return None
+        request = self.context.get("request")
+        url = obj.file.url
+        return request.build_absolute_uri(url) if request else url

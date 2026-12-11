@@ -1011,3 +1011,93 @@ class CommentMentionTests(APITestCase):
         self.assertIn(f"@[Mnt Editor](user:{self.editor.id})", res2.data["body"])
         self.assertEqual(Notification.objects.filter(user=self.owner, notification_type="mention").count(), 0)
         self.assertEqual(Notification.objects.filter(user=self.editor, notification_type="mention").count(), 2)
+
+
+class TaskAttachmentTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="att-owner@example.com", password="Password123!", first_name="Att", last_name="Owner"
+        )
+        self.viewer = User.objects.create_user(
+            email="att-viewer@example.com", password="Password123!", first_name="Att", last_name="Viewer"
+        )
+        self.outsider = User.objects.create_user(
+            email="att-outsider@example.com", password="Password123!", first_name="Att", last_name="Outsider"
+        )
+        self.board = Board.objects.create(user=self.owner, name="Attachment Board")
+        BoardMember.objects.create(board=self.board, user=self.viewer, role="viewer")
+        self.col = Column.objects.create(board=self.board, name="To Do", position=0)
+        self.task = Task.objects.create(column=self.col, title="Attachment Task", position=0)
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_attachment_upload_download_delete_permissions_and_validation(self):
+        import shutil
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from tasks.models import TaskActivity
+
+        tmp_media = tempfile.mkdtemp()
+        try:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                owner_client = self._client_for(self.owner)
+                viewer_client = self._client_for(self.viewer)
+                outsider_client = self._client_for(self.outsider)
+
+                # Disallowed extension rejected
+                bad_file = SimpleUploadedFile("evil.exe", b"mz", content_type="application/octet-stream")
+                self.assertEqual(
+                    owner_client.post(
+                        f"/api/tasks/{self.task.id}/attachments/", {"file": bad_file}, format="multipart"
+                    ).status_code,
+                    status.HTTP_400_BAD_REQUEST,
+                )
+
+                # Viewer cannot upload
+                good_file = SimpleUploadedFile("notes.txt", b"hello world", content_type="text/plain")
+                self.assertEqual(
+                    viewer_client.post(
+                        f"/api/tasks/{self.task.id}/attachments/", {"file": good_file}, format="multipart"
+                    ).status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+
+                # Owner uploads -> 201, activity recorded
+                good_file2 = SimpleUploadedFile("notes.txt", b"hello world", content_type="text/plain")
+                res = owner_client.post(
+                    f"/api/tasks/{self.task.id}/attachments/", {"file": good_file2}, format="multipart"
+                )
+                self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+                att_id = res.data["id"]
+                self.assertEqual(res.data["original_filename"], "notes.txt")
+                self.assertTrue(TaskActivity.objects.filter(task=self.task, action="attachment.added").exists())
+
+                # Viewer can list & download; outsider gets 403
+                self.assertEqual(
+                    viewer_client.get(f"/api/tasks/{self.task.id}/attachments/").status_code, status.HTTP_200_OK
+                )
+                dl = viewer_client.get(f"/api/tasks/{self.task.id}/attachments/{att_id}/download/")
+                self.assertEqual(dl.status_code, status.HTTP_200_OK)
+                self.assertEqual(b"".join(dl.streaming_content), b"hello world")
+                self.assertEqual(
+                    outsider_client.get(f"/api/tasks/{self.task.id}/attachments/").status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+
+                # Viewer cannot delete; owner deletes -> 204
+                self.assertEqual(
+                    viewer_client.delete(f"/api/tasks/{self.task.id}/attachments/{att_id}/").status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+                self.assertEqual(
+                    owner_client.delete(f"/api/tasks/{self.task.id}/attachments/{att_id}/").status_code,
+                    status.HTTP_204_NO_CONTENT,
+                )
+                self.assertTrue(TaskActivity.objects.filter(task=self.task, action="attachment.removed").exists())
+        finally:
+            shutil.rmtree(tmp_media, ignore_errors=True)

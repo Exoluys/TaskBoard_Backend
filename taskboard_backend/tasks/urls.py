@@ -5,6 +5,9 @@ from tasks.views import (
     NotificationMarkAllReadApi,
     NotificationMarkReadApi,
     TaskActivityListApi,
+    TaskAttachmentDetailApi,
+    TaskAttachmentDownloadApi,
+    TaskAttachmentListCreateApi,
     TaskCommentDetailApi,
     TaskCommentListCreateApi,
     TaskCompleteApi,
@@ -26,4 +29,7 @@ urlpatterns = [
     path("<int:task_id>/comments/", TaskCommentListCreateApi.as_view()),
     path("<int:task_id>/comments/<int:pk>/", TaskCommentDetailApi.as_view()),
     path("<int:task_id>/activity/", TaskActivityListApi.as_view()),
+    path("<int:task_id>/attachments/", TaskAttachmentListCreateApi.as_view()),
+    path("<int:task_id>/attachments/<int:pk>/", TaskAttachmentDetailApi.as_view()),
+    path("<int:task_id>/attachments/<int:pk>/download/", TaskAttachmentDownloadApi.as_view()),
 ]

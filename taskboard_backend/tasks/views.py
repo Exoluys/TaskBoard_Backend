@@ -31,12 +31,15 @@ from tasks.activity import (
     record_task_activity,
     snapshot_task_state,
 )
-from tasks.models import Notification, Task, TaskActivity, TaskComment
+from django.http import FileResponse
+from rest_framework.parsers import FormParser, MultiPartParser
+from tasks.models import Notification, Task, TaskActivity, TaskAttachment, TaskComment
 from tasks.notifications import notify_board_members
 from tasks.reminders import sync_task_reminder
 from tasks.task_serializers import (
     NotificationSerializer,
     TaskActivitySerializer,
+    TaskAttachmentSerializer,
     TaskCommentSerializer,
     TaskMoveSerializer,
     TaskSerializer,
@@ -649,3 +652,110 @@ class TaskActivityListApi(ListAPIView):
         if not can_view_board(self.request.user, task.column.board):
             raise PermissionDenied("You do not have access to this board")
         return TaskActivity.objects.filter(task=task).select_related("actor")
+
+
+class TaskAttachmentListCreateApi(ListCreateAPIView):
+    serializer_class = TaskAttachmentSerializer
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def _get_task(self):
+        return get_object_or_404(Task.objects.select_related("column__board"), id=self.kwargs["task_id"])
+
+    def get_queryset(self):
+        task = self._get_task()
+        if not can_view_board(self.request.user, task.column.board):
+            raise PermissionDenied("You do not have access to this board")
+        return TaskAttachment.objects.filter(task=task).select_related("uploaded_by")
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        task = self._get_task()
+        board = task.column.board
+        if not can_edit_board(self.request.user, board):
+            raise PermissionDenied("You do not have permission to upload attachments")
+
+        upload = serializer.validated_data["file"]
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(board.id, expected_rev)
+        attachment = serializer.save(
+            task=task,
+            uploaded_by=self.request.user,
+            original_filename=(upload.name or "file")[:255],
+            content_type=getattr(upload, "content_type", "") or "",
+            file_size=upload.size or 0,
+        )
+        record_task_activity(
+            task,
+            self.request.user,
+            "attachment.added",
+            {"filename": attachment.original_filename},
+        )
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="attachment.created",
+            revision=locked_board.revision,
+            resource_id=attachment.id,
+            actor_id=self.request.user.id,
+            data={"task_id": task.id},
+        )
+
+
+class TaskAttachmentDetailApi(RetrieveUpdateDestroyAPIView):
+    http_method_names = ["get", "delete"]
+    serializer_class = TaskAttachmentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        task = get_object_or_404(Task.objects.select_related("column__board"), id=self.kwargs["task_id"])
+        if not can_view_board(self.request.user, task.column.board):
+            raise PermissionDenied("You do not have access to this board")
+        return TaskAttachment.objects.filter(task=task).select_related("uploaded_by", "task__column__board")
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        board = instance.task.column.board
+        if not can_edit_board(self.request.user, board):
+            raise PermissionDenied("You do not have permission to delete attachments")
+
+        expected_rev = extract_expected_revision(self.request)
+        locked_board = lock_and_bump_board(board.id, expected_rev)
+        task_obj = instance.task
+        task_id = instance.task_id
+        att_id = instance.id
+        filename = instance.original_filename
+        if instance.file:
+            instance.file.delete(save=False)
+        instance.delete()
+        record_task_activity(
+            task_obj,
+            self.request.user,
+            "attachment.removed",
+            {"filename": filename},
+        )
+        publish_board_event(
+            board_id=locked_board.id,
+            event_type="attachment.deleted",
+            revision=locked_board.revision,
+            resource_id=att_id,
+            actor_id=self.request.user.id,
+            data={"task_id": task_id, "attachment_id": att_id},
+        )
+
+
+class TaskAttachmentDownloadApi(GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, task_id, pk):
+        attachment = get_object_or_404(
+            TaskAttachment.objects.select_related("task__column__board"),
+            id=pk,
+            task_id=task_id,
+        )
+        if not can_view_board(request.user, attachment.task.column.board):
+            raise PermissionDenied("You do not have access to this board")
+        return FileResponse(
+            attachment.file.open("rb"),
+            as_attachment=True,
+            filename=attachment.original_filename,
+        )

@@ -8,6 +8,10 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-11 — Task Attachments
+- **Added (Backend):** `MEDIA_URL`/`MEDIA_ROOT` in `backend/settings.py` & `backend/urls.py`, `tasks.TaskAttachment` model (`tasks/migrations/0012_taskattachment.py`), `TaskAttachmentSerializer` (10 MB limit, disallowed executable/script extensions), `/api/tasks/<task_id>/attachments/` CRUD + `/download/` endpoints (`owner`/`editor` upload/delete, `viewer` read/download), `attachment.added`/`removed` activity logging, `attachment.created`/`deleted` WebSocket events, and `TaskAttachmentTests`.
+- **Added (Frontend):** `TaskAttachment` type & `attachmentsApi`, `TaskAttachments.tsx` (upload, image thumbnail preview, view/download, remove) in `TaskDetailDrawer.tsx`, `attachment.*` formatting in `TaskActivityTimeline.tsx`, and live invalidation in `useBoardRealtime.ts`.
+
 ### 2026-12-11 — @Mentions in Task Comments (WhatsApp-Style UI & Self-Mention Guard)
 - **Added (Backend):** `Notification.TYPE_MENTION` (`tasks/migrations/0011`), `BoardDetailSerializer.mentionable_members` (owner + editors + viewers), `@[Name](user:id)` + legacy `@email` parsing in `TaskCommentListCreateApi`, outsider `400` validation, self-mention token stripping, and `CommentMentionTests`.
 - **Added (Frontend):** `src/lib/mentions.ts` & `mentions.test.ts`, display-name `@` autocomplete in `TaskComments.tsx` (excluding current user, including all other board members), and live WhatsApp-style Forest Minimal green pill highlighting in composer and posted/edited comments.
