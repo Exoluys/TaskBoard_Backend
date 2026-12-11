@@ -70,6 +70,7 @@ class BoardDetailSerializer(serializers.ModelSerializer):
     columns = ColumnDetailSerializer(many=True, read_only=True)
     labels = LabelSerializer(many=True, read_only=True)
     assignable_members = serializers.SerializerMethodField()
+    mentionable_members = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
     is_owner = serializers.SerializerMethodField()
 
@@ -85,6 +86,7 @@ class BoardDetailSerializer(serializers.ModelSerializer):
             "updated_at",
             "labels",
             "assignable_members",
+            "mentionable_members",
             "columns",
         ]
 
@@ -110,6 +112,29 @@ class BoardDetailSerializer(serializers.ModelSerializer):
                         "role": "editor",
                     }
                 )
+        return result
+
+    def get_mentionable_members(self, obj):
+        owner = obj.user
+        result = [
+            {
+                "id": owner.id,
+                "email": owner.email,
+                "first_name": owner.first_name,
+                "last_name": owner.last_name,
+                "role": "owner",
+            }
+        ]
+        for m in obj.members.all():
+            result.append(
+                {
+                    "id": m.user.id,
+                    "email": m.user.email,
+                    "first_name": m.user.first_name,
+                    "last_name": m.user.last_name,
+                    "role": m.role,
+                }
+            )
         return result
 
     def get_role(self, obj):

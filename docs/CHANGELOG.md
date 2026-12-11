@@ -8,6 +8,10 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-11 — @Mentions in Task Comments (WhatsApp-Style UI & Self-Mention Guard)
+- **Added (Backend):** `Notification.TYPE_MENTION` (`tasks/migrations/0011`), `BoardDetailSerializer.mentionable_members` (owner + editors + viewers), `@[Name](user:id)` + legacy `@email` parsing in `TaskCommentListCreateApi`, outsider `400` validation, self-mention token stripping, and `CommentMentionTests`.
+- **Added (Frontend):** `src/lib/mentions.ts` & `mentions.test.ts`, display-name `@` autocomplete in `TaskComments.tsx` (excluding current user, including all other board members), and live WhatsApp-style Forest Minimal green pill highlighting in composer and posted/edited comments.
+
 ### 2026-12-11 — Board Invitation Notifications
 - **Added (Backend):** `Notification.TYPE_BOARD_INVITATION` (`board_invitation`) and nullable `Notification.task` (`tasks/migrations/0010_alter_notification_notification_type_and_more.py`), `NotificationSerializer.task_title` `allow_null=True`, `BoardMemberApi.post` owner-only invitation notifications for newly added members, and `BoardInvitationNotificationTests`.
 

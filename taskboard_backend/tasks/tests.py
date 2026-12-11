@@ -991,3 +991,23 @@ class CommentMentionTests(APITestCase):
         self.assertEqual(Notification.objects.filter(user=self.editor, notification_type="mention").count(), 1)
         self.assertEqual(Notification.objects.filter(user=self.owner, notification_type="mention").count(), 0)
         self.assertEqual(Notification.objects.filter(user=self.outsider).count(), 0)
+
+        # Outsider mention token rejected with 400
+        bad_res = owner_client.post(
+            f"/api/tasks/{self.task.id}/comments/",
+            {"body": f"Hi @[Mnt Outsider](user:{self.outsider.id})"},
+            format="json",
+        )
+        self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Self-mention token stripped to ordinary text; editor notified; no self-notification
+        res2 = owner_client.post(
+            f"/api/tasks/{self.task.id}/comments/",
+            {"body": f"Hi @[Mnt Owner](user:{self.owner.id}) @[Mnt Editor](user:{self.editor.id})"},
+            format="json",
+        )
+        self.assertEqual(res2.status_code, status.HTTP_201_CREATED)
+        self.assertNotIn(f"(user:{self.owner.id})", res2.data["body"])
+        self.assertIn(f"@[Mnt Editor](user:{self.editor.id})", res2.data["body"])
+        self.assertEqual(Notification.objects.filter(user=self.owner, notification_type="mention").count(), 0)
+        self.assertEqual(Notification.objects.filter(user=self.editor, notification_type="mention").count(), 2)

@@ -508,45 +508,65 @@ class TaskCommentListCreateApi(ListCreateAPIView):
 
         expected_rev = extract_expected_revision(self.request)
         locked_board = lock_and_bump_board(board.id, expected_rev)
-        comment = serializer.save(task=task, author=self.request.user)
-        record_task_activity(task, self.request.user, "comment.created")
-
         import re
         from django.contrib.auth import get_user_model
+        from rest_framework.exceptions import ValidationError
         from boards.models import BoardMember
         from tasks.activity import _user_display
+
+        raw_body = serializer.validated_data["body"]
+        member_ids = set(
+            BoardMember.objects.filter(board=board).values_list("user_id", flat=True)
+        )
+        board_user_ids = {board.user_id, *member_ids}
+
+        mentioned_id_tokens = {
+            int(uid) for uid in re.findall(r"@\[[^\]]+\]\(user:(\d+)\)", raw_body)
+        }
+        unauthorized_ids = mentioned_id_tokens - board_user_ids
+        if unauthorized_ids:
+            raise ValidationError({"body": "Mentioned users must be members of this board."})
+
+        # Strip self-mention tokens to ordinary text so users cannot mention themselves
+        cleaned_body = re.sub(
+            rf"@\[([^\]]+)\]\(user:{self.request.user.id}\)",
+            r"@\1",
+            raw_body,
+        )
+
+        comment = serializer.save(task=task, author=self.request.user, body=cleaned_body)
+        record_task_activity(task, self.request.user, "comment.created")
 
         mentioned_emails = {
             e.lower()
             for e in re.findall(r"@([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})", comment.body)
         }
         mentioned_user_ids: set[int] = set()
+        allowed_ids = board_user_ids - {self.request.user.id}
         if mentioned_emails:
-            member_ids = set(
-                BoardMember.objects.filter(board=board).values_list("user_id", flat=True)
-            )
-            allowed_ids = {board.user_id, *member_ids} - {self.request.user.id}
-            mentioned_users = list(
+            email_uids = list(
                 get_user_model()
                 .objects.filter(id__in=allowed_ids, email__in=mentioned_emails)
                 .values_list("id", flat=True)
             )
-            mentioned_user_ids = set(mentioned_users)
-            if mentioned_user_ids:
-                actor_name = _user_display(self.request.user) or self.request.user.email
-                Notification.objects.bulk_create(
-                    [
-                        Notification(
-                            user_id=uid,
-                            actor=self.request.user,
-                            task=task,
-                            board=board,
-                            notification_type=Notification.TYPE_MENTION,
-                            message=f'{actor_name} mentioned you in "{task.title}"'[:255],
-                        )
-                        for uid in mentioned_user_ids
-                    ]
-                )
+            mentioned_user_ids.update(email_uids)
+        if mentioned_id_tokens:
+            mentioned_user_ids.update(mentioned_id_tokens & allowed_ids)
+        if mentioned_user_ids:
+            actor_name = _user_display(self.request.user) or self.request.user.email
+            Notification.objects.bulk_create(
+                [
+                    Notification(
+                        user_id=uid,
+                        actor=self.request.user,
+                        task=task,
+                        board=board,
+                        notification_type=Notification.TYPE_MENTION,
+                        message=f'{actor_name} mentioned you in "{task.title}"'[:255],
+                    )
+                    for uid in mentioned_user_ids
+                ]
+            )
 
         notify_board_members(
             board=board,
