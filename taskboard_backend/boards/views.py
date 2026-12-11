@@ -150,6 +150,25 @@ class BoardMemberApi(ListCreateAPIView):
         except IntegrityError:
             raise serializers.ValidationError("One or more users are already members of this board")
 
+        from tasks.activity import _user_display
+        from tasks.models import Notification
+
+        inviter_name = _user_display(self.request.user) or self.request.user.email
+        invited_notifs = [
+            Notification(
+                user_id=m.user_id,
+                actor=self.request.user,
+                task=None,
+                board=locked_board,
+                notification_type=Notification.TYPE_BOARD_INVITATION,
+                message=f'{inviter_name} invited you to join "{locked_board.name}".'[:255],
+            )
+            for m in created
+            if m.user_id != self.request.user.id
+        ]
+        if invited_notifs:
+            Notification.objects.bulk_create(invited_notifs)
+
         publish_board_event(
             board_id=locked_board.id,
             event_type="member.added",

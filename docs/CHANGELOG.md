@@ -8,6 +8,9 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-11 — Board Invitation Notifications
+- **Added (Backend):** `Notification.TYPE_BOARD_INVITATION` (`board_invitation`) and nullable `Notification.task` (`tasks/migrations/0010_alter_notification_notification_type_and_more.py`), `NotificationSerializer.task_title` `allow_null=True`, `BoardMemberApi.post` owner-only invitation notifications for newly added members, and `BoardInvitationNotificationTests`.
+
 ### 2026-12-11 — Multiple Task Assignees
 - **Changed (Backend):** Replaced `Task.assignee` with `Task.assignees` M2M via data-preserving migration `0009_remove_task_assignee_task_assignees.py`, updated `TaskSerializer` (`assignees`, `assignee_ids`, deduplication, owner/editor validation), `BoardDetailSpecificApi` prefetching, `BoardMemberDetailApi` cleanup + activity, `tasks/activity.py` (`added`/`removed`), `tasks/views.py` (`task_assigned` bulk notifications to newly added users only), and `TaskAssignmentTests`.
 - **Changed (Frontend):** Updated `Task` types & `tasksApi`, multi-avatar + `+N` overflow on `TaskCard.tsx`, multi-select assignee pills in `TaskDetailDrawer.tsx`, `task.assignee_changed` formatting in `TaskActivityTimeline.tsx`, and `assignee_ids` filtering in `BoardWorkspacePage.tsx`.

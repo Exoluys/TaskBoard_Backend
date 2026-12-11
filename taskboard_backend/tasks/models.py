@@ -89,6 +89,7 @@ class Notification(models.Model):
     TYPE_TASK_COMPLETED = "task_completed"
     TYPE_TASK_MOVED = "task_moved"
     TYPE_TASK_ASSIGNED = "task_assigned"
+    TYPE_BOARD_INVITATION = "board_invitation"
 
     TYPE_CHOICES = [
         (TYPE_DUE_REMINDER, "Due reminder"),
@@ -96,6 +97,7 @@ class Notification(models.Model):
         (TYPE_TASK_COMPLETED, "Task completed"),
         (TYPE_TASK_MOVED, "Task moved"),
         (TYPE_TASK_ASSIGNED, "Task assigned"),
+        (TYPE_BOARD_INVITATION, "Board invitation"),
     ]
 
     user = models.ForeignKey(
@@ -113,6 +115,8 @@ class Notification(models.Model):
     task = models.ForeignKey(
         Task,
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="notifications",
     )
     board = models.ForeignKey(

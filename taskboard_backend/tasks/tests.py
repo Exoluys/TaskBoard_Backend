@@ -885,3 +885,72 @@ class TaskAssignmentTests(APITestCase):
         clear_res = owner_client.patch(f"/api/tasks/{task_id}/", {"assignee_ids": []}, format="json")
         self.assertEqual(clear_res.status_code, status.HTTP_200_OK)
         self.assertEqual(clear_res.data["assignee_ids"], [])
+
+
+class BoardInvitationNotificationTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="inv-owner@example.com", password="Password123!", first_name="Inv", last_name="Owner"
+        )
+        self.editor = User.objects.create_user(
+            email="inv-editor@example.com", password="Password123!", first_name="Inv", last_name="Editor"
+        )
+        self.invitee = User.objects.create_user(
+            email="inv-user@example.com", password="Password123!", first_name="Inv", last_name="User"
+        )
+        self.outsider = User.objects.create_user(
+            email="inv-outsider@example.com", password="Password123!", first_name="Inv", last_name="Outsider"
+        )
+        self.board = Board.objects.create(user=self.owner, name="Invite Board")
+        BoardMember.objects.create(board=self.board, user=self.editor, role="editor")
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_owner_only_invitation_and_notification(self):
+        from tasks.models import Notification
+
+        owner_client = self._client_for(self.owner)
+        editor_client = self._client_for(self.editor)
+        outsider_client = self._client_for(self.outsider)
+
+        # Editor and outsider cannot invite
+        self.assertEqual(
+            editor_client.post(
+                f"/api/boards/{self.board.id}/members/",
+                {"members": [{"user": self.invitee.id, "role": "viewer"}]},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            outsider_client.post(
+                f"/api/boards/{self.board.id}/members/",
+                {"members": [{"user": self.invitee.id, "role": "viewer"}]},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Owner invites invitee -> creates board_invitation notification for invitee only
+        res = owner_client.post(
+            f"/api/boards/{self.board.id}/members/",
+            {"members": [{"user": self.invitee.id, "role": "editor"}]},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            Notification.objects.filter(user=self.invitee, notification_type="board_invitation").count(), 1
+        )
+        self.assertEqual(Notification.objects.filter(user=self.owner).count(), 0)
+        self.assertEqual(Notification.objects.filter(user=self.editor).count(), 0)
+
+        # Invitee can read their notification via API (task is null)
+        invitee_client = self._client_for(self.invitee)
+        notif_res = invitee_client.get("/api/tasks/notifications/")
+        self.assertEqual(notif_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(notif_res.data[0]["notification_type"], "board_invitation")
+        self.assertIsNone(notif_res.data[0]["task"])

@@ -133,7 +133,7 @@ class TaskMoveSerializer(serializers.Serializer):
 
 
 class NotificationSerializer(serializers.ModelSerializer):
-    task_title = serializers.CharField(source="task.title", read_only=True)
+    task_title = serializers.CharField(source="task.title", read_only=True, allow_null=True)
     board_name = serializers.CharField(source="board.name", read_only=True)
 
     class Meta:
