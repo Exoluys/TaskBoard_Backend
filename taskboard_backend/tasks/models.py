@@ -90,6 +90,7 @@ class Notification(models.Model):
     TYPE_TASK_MOVED = "task_moved"
     TYPE_TASK_ASSIGNED = "task_assigned"
     TYPE_BOARD_INVITATION = "board_invitation"
+    TYPE_MENTION = "mention"
 
     TYPE_CHOICES = [
         (TYPE_DUE_REMINDER, "Due reminder"),
@@ -98,6 +99,7 @@ class Notification(models.Model):
         (TYPE_TASK_MOVED, "Task moved"),
         (TYPE_TASK_ASSIGNED, "Task assigned"),
         (TYPE_BOARD_INVITATION, "Board invitation"),
+        (TYPE_MENTION, "Mention"),
     ]
 
     user = models.ForeignKey(

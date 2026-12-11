@@ -954,3 +954,40 @@ class BoardInvitationNotificationTests(APITestCase):
         self.assertEqual(notif_res.status_code, status.HTTP_200_OK)
         self.assertEqual(notif_res.data[0]["notification_type"], "board_invitation")
         self.assertIsNone(notif_res.data[0]["task"])
+
+
+class CommentMentionTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="mnt-owner@example.com", password="Password123!", first_name="Mnt", last_name="Owner"
+        )
+        self.editor = User.objects.create_user(
+            email="mnt-editor@example.com", password="Password123!", first_name="Mnt", last_name="Editor"
+        )
+        self.outsider = User.objects.create_user(
+            email="mnt-outsider@example.com", password="Password123!", first_name="Mnt", last_name="Outsider"
+        )
+        self.board = Board.objects.create(user=self.owner, name="Mention Board")
+        BoardMember.objects.create(board=self.board, user=self.editor, role="editor")
+        self.col = Column.objects.create(board=self.board, name="To Do", position=0)
+        self.task = Task.objects.create(column=self.col, title="Mention Task", position=0)
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_mention_notifies_board_member_only_and_excludes_self_and_outsider(self):
+        from tasks.models import Notification
+
+        owner_client = self._client_for(self.owner)
+        res = owner_client.post(
+            f"/api/tasks/{self.task.id}/comments/",
+            {"body": f"Hey @{self.editor.email} @{self.owner.email} @{self.outsider.email}"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Notification.objects.filter(user=self.editor, notification_type="mention").count(), 1)
+        self.assertEqual(Notification.objects.filter(user=self.owner, notification_type="mention").count(), 0)
+        self.assertEqual(Notification.objects.filter(user=self.outsider).count(), 0)

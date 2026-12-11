@@ -510,6 +510,44 @@ class TaskCommentListCreateApi(ListCreateAPIView):
         locked_board = lock_and_bump_board(board.id, expected_rev)
         comment = serializer.save(task=task, author=self.request.user)
         record_task_activity(task, self.request.user, "comment.created")
+
+        import re
+        from django.contrib.auth import get_user_model
+        from boards.models import BoardMember
+        from tasks.activity import _user_display
+
+        mentioned_emails = {
+            e.lower()
+            for e in re.findall(r"@([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})", comment.body)
+        }
+        mentioned_user_ids: set[int] = set()
+        if mentioned_emails:
+            member_ids = set(
+                BoardMember.objects.filter(board=board).values_list("user_id", flat=True)
+            )
+            allowed_ids = {board.user_id, *member_ids} - {self.request.user.id}
+            mentioned_users = list(
+                get_user_model()
+                .objects.filter(id__in=allowed_ids, email__in=mentioned_emails)
+                .values_list("id", flat=True)
+            )
+            mentioned_user_ids = set(mentioned_users)
+            if mentioned_user_ids:
+                actor_name = _user_display(self.request.user) or self.request.user.email
+                Notification.objects.bulk_create(
+                    [
+                        Notification(
+                            user_id=uid,
+                            actor=self.request.user,
+                            task=task,
+                            board=board,
+                            notification_type=Notification.TYPE_MENTION,
+                            message=f'{actor_name} mentioned you in "{task.title}"'[:255],
+                        )
+                        for uid in mentioned_user_ids
+                    ]
+                )
+
         notify_board_members(
             board=board,
             task=task,
