@@ -384,8 +384,6 @@ class TaskRestoreApi(GenericAPIView):
             task.save()
             sync_task_reminder(task)
             record_task_activity(task, request.user, "task.restored")
-            record_task_activity(task, request.user, "task.restored")
-            record_task_activity(task, request.user, "task.completed")
 
             affected_columns = [
                 {
