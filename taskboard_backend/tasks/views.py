@@ -754,8 +754,12 @@ class TaskAttachmentDownloadApi(GenericAPIView):
         )
         if not can_view_board(request.user, attachment.task.column.board):
             raise PermissionDenied("You do not have access to this board")
-        return FileResponse(
+        inline = request.query_params.get("inline") == "1"
+        resp = FileResponse(
             attachment.file.open("rb"),
-            as_attachment=True,
+            as_attachment=not inline,
             filename=attachment.original_filename,
+            content_type=attachment.content_type or "application/octet-stream",
         )
+        resp["X-Content-Type-Options"] = "nosniff"
+        return resp

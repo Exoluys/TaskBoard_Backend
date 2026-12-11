@@ -57,7 +57,8 @@ DISALLOWED_EXTENSIONS = {".exe", ".bat", ".cmd", ".sh", ".ps1", ".msi", ".dll", 
 
 class TaskAttachmentSerializer(serializers.ModelSerializer):
     uploaded_by = CommentAuthorSerializer(read_only=True)
-    file_url = serializers.SerializerMethodField()
+    file = serializers.FileField(write_only=True)
+    download_path = serializers.SerializerMethodField()
 
     class Meta:
         model = TaskAttachment
@@ -66,7 +67,7 @@ class TaskAttachmentSerializer(serializers.ModelSerializer):
             "task",
             "uploaded_by",
             "file",
-            "file_url",
+            "download_path",
             "original_filename",
             "content_type",
             "file_size",
@@ -76,7 +77,7 @@ class TaskAttachmentSerializer(serializers.ModelSerializer):
             "id",
             "task",
             "uploaded_by",
-            "file_url",
+            "download_path",
             "original_filename",
             "content_type",
             "file_size",
@@ -93,12 +94,8 @@ class TaskAttachmentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("This file type is not allowed.")
         return value
 
-    def get_file_url(self, obj: TaskAttachment) -> str | None:
-        if not obj.file:
-            return None
-        request = self.context.get("request")
-        url = obj.file.url
-        return request.build_absolute_uri(url) if request else url
+    def get_download_path(self, obj: TaskAttachment) -> str:
+        return f"/api/tasks/{obj.task_id}/attachments/{obj.id}/download/"
 
 
 class TaskSerializer(serializers.ModelSerializer):
@@ -247,7 +244,8 @@ DISALLOWED_EXTENSIONS = {".exe", ".bat", ".cmd", ".sh", ".ps1", ".msi", ".dll", 
 
 class TaskAttachmentSerializer(serializers.ModelSerializer):
     uploaded_by = CommentAuthorSerializer(read_only=True)
-    file_url = serializers.SerializerMethodField()
+    file = serializers.FileField(write_only=True)
+    download_path = serializers.SerializerMethodField()
 
     class Meta:
         model = TaskAttachment
@@ -256,7 +254,7 @@ class TaskAttachmentSerializer(serializers.ModelSerializer):
             "task",
             "uploaded_by",
             "file",
-            "file_url",
+            "download_path",
             "original_filename",
             "content_type",
             "file_size",
@@ -266,7 +264,7 @@ class TaskAttachmentSerializer(serializers.ModelSerializer):
             "id",
             "task",
             "uploaded_by",
-            "file_url",
+            "download_path",
             "original_filename",
             "content_type",
             "file_size",
@@ -283,9 +281,5 @@ class TaskAttachmentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("This file type is not allowed.")
         return value
 
-    def get_file_url(self, obj: TaskAttachment) -> str | None:
-        if not obj.file:
-            return None
-        request = self.context.get("request")
-        url = obj.file.url
-        return request.build_absolute_uri(url) if request else url
+    def get_download_path(self, obj: TaskAttachment) -> str:
+        return f"/api/tasks/{obj.task_id}/attachments/{obj.id}/download/"

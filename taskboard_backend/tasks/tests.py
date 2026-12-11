@@ -1075,7 +1075,16 @@ class TaskAttachmentTests(APITestCase):
                 self.assertEqual(res.status_code, status.HTTP_201_CREATED)
                 att_id = res.data["id"]
                 self.assertEqual(res.data["original_filename"], "notes.txt")
+                self.assertNotIn("file", res.data)
+                self.assertNotIn("file_url", res.data)
+                self.assertEqual(res.data["download_path"], f"/api/tasks/{self.task.id}/attachments/{att_id}/download/")
                 self.assertTrue(TaskActivity.objects.filter(task=self.task, action="attachment.added").exists())
+
+                # Public /media/ URL is not served
+                self.assertEqual(
+                    owner_client.get("/media/task_attachments/2026/12/notes.txt").status_code,
+                    status.HTTP_404_NOT_FOUND,
+                )
 
                 # Viewer can list & download; outsider gets 403
                 self.assertEqual(
@@ -1083,6 +1092,7 @@ class TaskAttachmentTests(APITestCase):
                 )
                 dl = viewer_client.get(f"/api/tasks/{self.task.id}/attachments/{att_id}/download/")
                 self.assertEqual(dl.status_code, status.HTTP_200_OK)
+                self.assertEqual(dl["X-Content-Type-Options"], "nosniff")
                 self.assertEqual(b"".join(dl.streaming_content), b"hello world")
                 self.assertEqual(
                     outsider_client.get(f"/api/tasks/{self.task.id}/attachments/").status_code,

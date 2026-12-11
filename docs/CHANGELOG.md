@@ -8,6 +8,10 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-11 — Task Attachments (Private Authenticated Access)
+- **Changed (Backend):** Removed public `/media/` serving in `backend/urls.py`, removed `file`/`file_url` from `TaskAttachmentSerializer` (replaced with `download_path`), added `?inline=1` and `X-Content-Type-Options: nosniff` to `TaskAttachmentDownloadApi`, and updated `TaskAttachmentTests`.
+- **Changed (Frontend):** Replaced raw `/media/` links with authenticated Blob fetches (`attachmentsApi.fetchBlob`), in-app `Modal` image preview (`URL.createObjectURL` + `URL.revokeObjectURL` cleanup), and authenticated Blob downloads in `TaskAttachments.tsx`.
+
 ### 2026-12-11 — Task Attachments
 - **Added (Backend):** `MEDIA_URL`/`MEDIA_ROOT` in `backend/settings.py` & `backend/urls.py`, `tasks.TaskAttachment` model (`tasks/migrations/0012_taskattachment.py`), `TaskAttachmentSerializer` (10 MB limit, disallowed executable/script extensions), `/api/tasks/<task_id>/attachments/` CRUD + `/download/` endpoints (`owner`/`editor` upload/delete, `viewer` read/download), `attachment.added`/`removed` activity logging, `attachment.created`/`deleted` WebSocket events, and `TaskAttachmentTests`.
 - **Added (Frontend):** `TaskAttachment` type & `attachmentsApi`, `TaskAttachments.tsx` (upload, image thumbnail preview, view/download, remove) in `TaskDetailDrawer.tsx`, `attachment.*` formatting in `TaskActivityTimeline.tsx`, and live invalidation in `useBoardRealtime.ts`.
