@@ -8,6 +8,10 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-11 — OTP-Based Password Reset
+- **Added (Backend):** `accounts.PasswordResetOTP` (`accounts/migrations/0002_passwordresetotp.py`), `EMAIL_*` env config in `backend/settings.py`, `POST /api/accounts/password-reset/request/`, `verify/`, `confirm/` (hashed 6-digit `secrets` OTP, 5m expiry, 60s cooldown, max 5 attempts, `10/hour` throttle, Django password validators, Knox token revocation), and `PasswordResetOTPTests`.
+- **Added (Frontend):** In-memory `src/lib/resetSession.ts`, `/forgot-password`, `/verify-reset-otp`, `/reset-password` routes & pages, and "Forgot password?" link in `LoginPage.tsx`.
+
 ### 2026-12-11 — Global Calendar View & Dashboard Upcoming Deadlines
 - **Added (Frontend):** `/calendar` route (`src/app/calendar/page.tsx`, `src/views/calendar/CalendarPage.tsx`), `Calendar` sidebar item (`Sidebar.tsx`), Month/Week/Agenda views, Board/Assignee/Label/Status filters, `+N more` day expansion, `@dnd-kit` drag-to-reschedule with optimistic rollback, `TaskDetailDrawer` integration, and **Upcoming deadlines** section with "View Calendar" link in `DashboardPage.tsx`.
 

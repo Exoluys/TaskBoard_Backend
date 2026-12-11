@@ -13,6 +13,9 @@ Source: `accounts/urls.py`, `accounts/views.py`, `accounts/serializers.py`
 | `POST` | `/api/accounts/login/` | Authenticate & issue Knox token | `{email, password}` | `200`: `{success, message, token, user}` |
 | `GET` | `/api/accounts/me/` | Current user profile | — | `200`: `{id, email, first_name, last_name}` |
 | `POST` | `/api/accounts/logout/` | Revoke current Knox token | — | `200`: `{success, message}` |
+| `POST` | `/api/accounts/password-reset/request/` | Request 6-digit email OTP (throttled, generic response) | `{email}` | `200`: `{details}` |
+| `POST` | `/api/accounts/password-reset/verify/` | Verify 6-digit OTP (max 5 attempts, 5m expiry) | `{email, otp}` | `200`: `{reset_token}` |
+| `POST` | `/api/accounts/password-reset/confirm/` | Reset password & revoke Knox tokens | `{email, reset_token, new_password}` | `200`: `{details}` |
 
 ---
 
