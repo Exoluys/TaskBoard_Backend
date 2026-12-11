@@ -30,6 +30,18 @@ class Task(models.Model):
     due_date = models.DateTimeField(null=True, blank=True)
     is_completed = models.BooleanField(default=False, db_index=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+    assignees = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name="assigned_tasks",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_tasks",
+    )
     labels = models.ManyToManyField("boards.Label", blank=True, related_name="tasks")
 
     # For admin panel
@@ -76,12 +88,14 @@ class Notification(models.Model):
     TYPE_COMMENT_CREATED = "comment_created"
     TYPE_TASK_COMPLETED = "task_completed"
     TYPE_TASK_MOVED = "task_moved"
+    TYPE_TASK_ASSIGNED = "task_assigned"
 
     TYPE_CHOICES = [
         (TYPE_DUE_REMINDER, "Due reminder"),
         (TYPE_COMMENT_CREATED, "Comment created"),
         (TYPE_TASK_COMPLETED, "Task completed"),
         (TYPE_TASK_MOVED, "Task moved"),
+        (TYPE_TASK_ASSIGNED, "Task assigned"),
     ]
 
     user = models.ForeignKey(

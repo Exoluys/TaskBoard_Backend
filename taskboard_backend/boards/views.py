@@ -92,7 +92,12 @@ class BoardDetailSpecificApi(RetrieveAPIView):
     permission_classes = [IsAuthenticated, IsBoardOwnerOrReadOnly]
 
     def get_queryset(self):
-        return _user_boards_qs(self.request.user).prefetch_related("labels", "columns__tasks__labels")
+        return _user_boards_qs(self.request.user).prefetch_related(
+            "labels",
+            "members__user",
+            "columns__tasks__labels",
+            "columns__tasks__assignees",
+        )
 
 
 class BoardMemberApi(ListCreateAPIView):
@@ -242,6 +247,21 @@ class BoardMemberDetailApi(RetrieveUpdateDestroyAPIView):
         removed_user_id = instance.user_id
         member_id = instance.id
         locked_board = lock_and_bump_board(board_id)
+        from tasks.activity import _user_display, record_task_activity
+        from tasks.models import Task
+
+        affected_tasks = list(
+            Task.objects.filter(column__board_id=board_id, assignees__id=removed_user_id)
+        )
+        removed_name = _user_display(instance.user)
+        for t in affected_tasks:
+            t.assignees.remove(removed_user_id)
+            record_task_activity(
+                t,
+                self.request.user,
+                "task.assignee_changed",
+                {"added": [], "removed": [{"id": removed_user_id, "name": removed_name}]},
+            )
         instance.delete()
         revoke_user_board_subscription(board_id, removed_user_id)
         publish_board_event(

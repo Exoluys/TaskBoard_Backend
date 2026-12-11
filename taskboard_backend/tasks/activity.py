@@ -11,6 +11,13 @@ def record_task_activity(task: Task, actor, action: str, metadata: dict | None =
     )
 
 
+def _user_display(user) -> str | None:
+    if not user:
+        return None
+    full = f"{user.first_name} {user.last_name}".strip()
+    return full or user.email
+
+
 def snapshot_task_state(task: Task) -> dict:
     """Capture minimal comparable fields before a task update."""
     return {
@@ -18,6 +25,7 @@ def snapshot_task_state(task: Task) -> dict:
         "description": task.description,
         "priority": task.priority,
         "due_date": task.due_date.isoformat() if task.due_date else None,
+        "assignees": {u.id: _user_display(u) for u in task.assignees.all()},
         "labels": sorted(task.labels.values_list("name", flat=True)),
     }
 
@@ -51,6 +59,18 @@ def diff_and_record_task_updates(old_state: dict, task: Task, actor) -> None:
             "task.due_date_changed",
             {"from": old_state["due_date"], "to": new_due},
         )
+
+    new_assignees = {u.id: _user_display(u) for u in task.assignees.all()}
+    if new_assignees != old_state["assignees"]:
+        added = [{"id": uid, "name": name} for uid, name in new_assignees.items() if uid not in old_state["assignees"]]
+        removed = [{"id": uid, "name": name} for uid, name in old_state["assignees"].items() if uid not in new_assignees]
+        if added or removed:
+            record_task_activity(
+                task,
+                actor,
+                "task.assignee_changed",
+                {"added": added, "removed": removed},
+            )
 
     new_labels = sorted(task.labels.values_list("name", flat=True))
     if new_labels != old_state["labels"]:

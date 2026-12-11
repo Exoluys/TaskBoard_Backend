@@ -69,6 +69,7 @@ class LabelSerializer(serializers.ModelSerializer):
 class BoardDetailSerializer(serializers.ModelSerializer):
     columns = ColumnDetailSerializer(many=True, read_only=True)
     labels = LabelSerializer(many=True, read_only=True)
+    assignable_members = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
     is_owner = serializers.SerializerMethodField()
 
@@ -83,8 +84,33 @@ class BoardDetailSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "labels",
+            "assignable_members",
             "columns",
         ]
+
+    def get_assignable_members(self, obj):
+        owner = obj.user
+        result = [
+            {
+                "id": owner.id,
+                "email": owner.email,
+                "first_name": owner.first_name,
+                "last_name": owner.last_name,
+                "role": "owner",
+            }
+        ]
+        for m in obj.members.all():
+            if m.role == "editor":
+                result.append(
+                    {
+                        "id": m.user.id,
+                        "email": m.user.email,
+                        "first_name": m.user.first_name,
+                        "last_name": m.user.last_name,
+                        "role": "editor",
+                    }
+                )
+        return result
 
     def get_role(self, obj):
         request = self.context.get("request")

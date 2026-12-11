@@ -81,6 +81,8 @@
 | `due_date` | `DateTimeField` | `null=True, blank=True` |
 | `is_completed` | `BooleanField` | `default=False`, `db_index=True` |
 | `completed_at` | `DateTimeField` | `null=True, blank=True` |
+| `assignees` | `ManyToManyField(AUTH_USER_MODEL)` | `blank=True`, `related_name="assigned_tasks"` (`0009`) |
+| `created_by` | `ForeignKey(AUTH_USER_MODEL)` | `on_delete=SET_NULL`, `null=True, blank=True`, `related_name="created_tasks"` (`0008`) |
 | `labels` | `ManyToManyField(boards.Label)` | `blank=True`, `related_name="tasks"` (`0004_task_labels`) |
 | `created_at` | `DateTimeField` | `auto_now_add=True` |
 | `updated_at` | `DateTimeField` | `auto_now=True` |

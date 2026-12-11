@@ -51,7 +51,7 @@ class TaskListCreateApi(ListCreateAPIView):
         return (
             Task.objects.filter(column__board__in=accessible_boards_qs(self.request.user))
             .select_related("column__board")
-            .prefetch_related("labels")
+            .prefetch_related("labels", "assignees")
         )
 
     @transaction.atomic
@@ -69,9 +69,26 @@ class TaskListCreateApi(ListCreateAPIView):
         if last_task:
             new_position = last_task.position + 1
 
-        task = serializer.save(position=new_position)
+        task = serializer.save(position=new_position, created_by=self.request.user)
         sync_task_reminder(task)
         record_task_activity(task, self.request.user, "task.created", {"title": task.title})
+        new_assignee_ids = [
+            uid for uid in task.assignees.values_list("id", flat=True) if uid != self.request.user.id
+        ]
+        if new_assignee_ids:
+            Notification.objects.bulk_create(
+                [
+                    Notification(
+                        user_id=uid,
+                        actor=self.request.user,
+                        task=task,
+                        board=locked_board,
+                        notification_type=Notification.TYPE_TASK_ASSIGNED,
+                        message=f'Assigned you to "{task.title}"',
+                    )
+                    for uid in new_assignee_ids
+                ]
+            )
         publish_board_event(
             board_id=locked_board.id,
             event_type="task.created",
@@ -90,7 +107,7 @@ class TaskDetailApi(RetrieveUpdateDestroyAPIView):
         return (
             Task.objects.filter(column__board__in=accessible_boards_qs(self.request.user))
             .select_related("column__board")
-            .prefetch_related("labels")
+            .prefetch_related("labels", "assignees")
         )
 
     @transaction.atomic
@@ -101,6 +118,25 @@ class TaskDetailApi(RetrieveUpdateDestroyAPIView):
         task = serializer.save()
         sync_task_reminder(task)
         diff_and_record_task_updates(old_state, task, self.request.user)
+        newly_assigned_ids = [
+            uid
+            for uid in task.assignees.values_list("id", flat=True)
+            if uid not in old_state["assignees"] and uid != self.request.user.id
+        ]
+        if newly_assigned_ids:
+            Notification.objects.bulk_create(
+                [
+                    Notification(
+                        user_id=uid,
+                        actor=self.request.user,
+                        task=task,
+                        board=task.column.board,
+                        notification_type=Notification.TYPE_TASK_ASSIGNED,
+                        message=f'Assigned you to "{task.title}"',
+                    )
+                    for uid in newly_assigned_ids
+                ]
+            )
         publish_board_event(
             board_id=locked_board.id,
             event_type="task.updated",
@@ -141,7 +177,7 @@ class TaskMoveApi(RetrieveUpdateAPIView):
         return (
             Task.objects.filter(column__board__in=accessible_boards_qs(self.request.user))
             .select_related("column__board")
-            .prefetch_related("labels")
+            .prefetch_related("labels", "assignees")
         )
 
     @transaction.atomic

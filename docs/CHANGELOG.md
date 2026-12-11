@@ -8,6 +8,14 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-11 — Multiple Task Assignees
+- **Changed (Backend):** Replaced `Task.assignee` with `Task.assignees` M2M via data-preserving migration `0009_remove_task_assignee_task_assignees.py`, updated `TaskSerializer` (`assignees`, `assignee_ids`, deduplication, owner/editor validation), `BoardDetailSpecificApi` prefetching, `BoardMemberDetailApi` cleanup + activity, `tasks/activity.py` (`added`/`removed`), `tasks/views.py` (`task_assigned` bulk notifications to newly added users only), and `TaskAssignmentTests`.
+- **Changed (Frontend):** Updated `Task` types & `tasksApi`, multi-avatar + `+N` overflow on `TaskCard.tsx`, multi-select assignee pills in `TaskDetailDrawer.tsx`, `task.assignee_changed` formatting in `TaskActivityTimeline.tsx`, and `assignee_ids` filtering in `BoardWorkspacePage.tsx`.
+
+### 2026-12-11 — Task Assignment
+- **Added (Backend):** `Task.assignee` & `Task.created_by` (`tasks/migrations/0008_task_assignee_task_created_by_and_more.py`), `Notification.TYPE_TASK_ASSIGNED`, `BoardDetailSerializer.assignable_members` (`owner` + `editor`s), `TaskSerializer` assignee validation & `assignee_detail`, transactional assignment cleanup on member removal (`boards/views.py`), `task.assignee_changed` activity logging, `task_assigned` notification (excluding self-assignment/unassignment/no-op), and `TaskAssignmentTests`.
+- **Added (Frontend):** `AssignableMember` type, `MemberAvatar` (20px) on `TaskCard.tsx`, Assignee selector in `TaskDetailDrawer.tsx`, `task.assignee_changed` formatting in `TaskActivityTimeline.tsx`, and assignee filter in `BoardWorkspacePage.tsx`.
+
 ### 2026-12-11 — Activity-Driven Notifications (Phase A)
 - **Added (Backend):** `Notification.notification_type` (`due_reminder`, `comment_created`, `task_completed`, `task_moved`) and nullable `Notification.actor` (`tasks/migrations/0007_notification_actor_notification_notification_type.py`), centralized `tasks/notifications.py` (`notify_board_members`, notifying `owner` + `editor`s, excluding actor & `viewer`), integrated with `reminders.py`, `TaskMoveApi`, `TaskCompleteApi`, `TaskCommentListCreateApi`, and `ActivityNotificationTests`.
 - **Added (Frontend):** `NotificationBell.tsx` deep-linking to `/boards/{boardId}?task={taskId}`, `['notifications']` invalidation in `useBoardRealtime.ts` on `comment.created` and `task.moved`, and `?task=` query handling in `BoardWorkspacePage.tsx`.

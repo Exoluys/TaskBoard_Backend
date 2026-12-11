@@ -779,3 +779,109 @@ class ActivityNotificationTests(APITestCase):
         self.assertEqual(
             Notification.objects.filter(user=self.editor, notification_type="task_completed").count(), 1
         )
+
+
+class TaskAssignmentTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="asg-owner@example.com", password="Password123!", first_name="Asg", last_name="Owner"
+        )
+        self.editor = User.objects.create_user(
+            email="asg-editor@example.com", password="Password123!", first_name="Asg", last_name="Editor"
+        )
+        self.viewer = User.objects.create_user(
+            email="asg-viewer@example.com", password="Password123!", first_name="Asg", last_name="Viewer"
+        )
+        self.outsider = User.objects.create_user(
+            email="asg-outsider@example.com", password="Password123!", first_name="Asg", last_name="Outsider"
+        )
+        self.board = Board.objects.create(user=self.owner, name="Assign Board")
+        self.other_board = Board.objects.create(user=self.editor, name="Other Assign Board")
+        self.editor_member = BoardMember.objects.create(board=self.board, user=self.editor, role="editor")
+        BoardMember.objects.create(board=self.board, user=self.viewer, role="viewer")
+        self.col = Column.objects.create(board=self.board, name="To Do", position=0)
+        self.other_col = Column.objects.create(board=self.other_board, name="To Do", position=0)
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_assignment_permissions_notifications_activity_and_member_removal(self):
+        from tasks.models import Notification, TaskActivity
+
+        owner_client = self._client_for(self.owner)
+        viewer_client = self._client_for(self.viewer)
+
+        # Create task with duplicate self-assign + spoofed created_by -> deduped, created_by=owner, no notification
+        res = owner_client.post(
+            "/api/tasks/",
+            {
+                "column": self.col.id,
+                "title": "Assigned Task",
+                "assignee_ids": [self.owner.id, self.owner.id],
+                "created_by": self.editor.id,
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data["created_by"], self.owner.id)
+        self.assertEqual(res.data["assignee_ids"], [self.owner.id])
+        self.assertEqual(Notification.objects.filter(notification_type="task_assigned").count(), 0)
+        task_id = res.data["id"]
+
+        # Reject viewer & outsider assignees
+        self.assertEqual(
+            owner_client.patch(
+                f"/api/tasks/{task_id}/", {"assignee_ids": [self.viewer.id]}, format="json"
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            owner_client.patch(
+                f"/api/tasks/{task_id}/", {"assignee_ids": [self.outsider.id]}, format="json"
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # Viewer cannot assign
+        self.assertEqual(
+            viewer_client.patch(
+                f"/api/tasks/{task_id}/", {"assignee_ids": [self.owner.id]}, format="json"
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Partial update without assignee_ids preserves existing assignees
+        owner_client.patch(f"/api/tasks/{task_id}/", {"title": "Renamed"}, format="json")
+        self.assertEqual(list(Task.objects.get(id=task_id).assignees.values_list("id", flat=True)), [self.owner.id])
+
+        # Add editor alongside owner -> notifies only editor, records activity
+        upd = owner_client.patch(
+            f"/api/tasks/{task_id}/", {"assignee_ids": [self.owner.id, self.editor.id]}, format="json"
+        )
+        self.assertEqual(upd.status_code, status.HTTP_200_OK)
+        self.assertEqual(set(upd.data["assignee_ids"]), {self.owner.id, self.editor.id})
+        self.assertEqual(Notification.objects.filter(user=self.editor, notification_type="task_assigned").count(), 1)
+        self.assertEqual(Notification.objects.filter(user=self.owner, notification_type="task_assigned").count(), 0)
+        self.assertEqual(TaskActivity.objects.filter(task_id=task_id, action="task.assignee_changed").count(), 1)
+
+        # No-op reassign -> no duplicate notification or activity
+        owner_client.patch(
+            f"/api/tasks/{task_id}/", {"assignee_ids": [self.owner.id, self.editor.id]}, format="json"
+        )
+        self.assertEqual(Notification.objects.filter(user=self.editor, notification_type="task_assigned").count(), 1)
+        self.assertEqual(TaskActivity.objects.filter(task_id=task_id, action="task.assignee_changed").count(), 1)
+
+        # Other board task assigned to editor stays intact when editor is removed from self.board; owner remains on task_id
+        other_task = Task.objects.create(column=self.other_col, title="Other")
+        other_task.assignees.add(self.editor)
+        owner_client.delete(f"/api/boards/{self.board.id}/members/{self.editor_member.id}/")
+        self.assertEqual(list(Task.objects.get(id=task_id).assignees.values_list("id", flat=True)), [self.owner.id])
+        self.assertEqual(list(other_task.assignees.values_list("id", flat=True)), [self.editor.id])
+
+        # Empty array clears all assignees
+        clear_res = owner_client.patch(f"/api/tasks/{task_id}/", {"assignee_ids": []}, format="json")
+        self.assertEqual(clear_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(clear_res.data["assignee_ids"], [])

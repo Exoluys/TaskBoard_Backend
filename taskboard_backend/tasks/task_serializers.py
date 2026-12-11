@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from django.contrib.auth import get_user_model
-from boards.models import Label
+from boards.models import BoardMember, Label
 from columns.models import Column
 from .models import Notification, Task, TaskActivity, TaskComment
 from .rich_text import validate_and_sanitize_description
@@ -52,6 +52,14 @@ class TaskActivitySerializer(serializers.ModelSerializer):
 
 
 class TaskSerializer(serializers.ModelSerializer):
+    assignees = CommentAuthorSerializer(many=True, read_only=True)
+    assignee_ids = serializers.PrimaryKeyRelatedField(
+        source="assignees",
+        many=True,
+        queryset=get_user_model().objects.all(),
+        write_only=True,
+        required=False,
+    )
     labels = TaskLabelSerializer(many=True, read_only=True)
     label_ids = serializers.PrimaryKeyRelatedField(
         source="labels",
@@ -75,7 +83,35 @@ class TaskSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {"label_ids": "All labels must belong to the same board as the task."}
                     )
+
+        if "assignees" in attrs:
+            raw_assignees = attrs["assignees"]
+            seen_ids = set()
+            deduped = []
+            for u in raw_assignees:
+                if u.id not in seen_ids:
+                    seen_ids.add(u.id)
+                    deduped.append(u)
+            attrs["assignees"] = deduped
+
+            column = attrs.get("column") or (self.instance.column if self.instance else None)
+            if column is not None and deduped:
+                board = column.board
+                editor_ids = set(
+                    BoardMember.objects.filter(board=board, role="editor").values_list("user_id", flat=True)
+                )
+                valid_ids = {board.user_id, *editor_ids}
+                invalid = [u.id for u in deduped if u.id not in valid_ids]
+                if invalid:
+                    raise serializers.ValidationError(
+                        {"assignee_ids": "All assignees must be the board owner or an editor."}
+                    )
         return attrs
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        ret["assignee_ids"] = [u["id"] for u in ret.get("assignees", [])]
+        return ret
 
     class Meta:
         model = Task
@@ -83,6 +119,7 @@ class TaskSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id",
             "position",
+            "created_by",
             "is_completed",
             "completed_at",
             "created_at",
