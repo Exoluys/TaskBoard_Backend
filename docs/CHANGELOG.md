@@ -8,6 +8,9 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-11 — Global Calendar View & Dashboard Upcoming Deadlines
+- **Added (Frontend):** `/calendar` route (`src/app/calendar/page.tsx`, `src/views/calendar/CalendarPage.tsx`), `Calendar` sidebar item (`Sidebar.tsx`), Month/Week/Agenda views, Board/Assignee/Label/Status filters, `+N more` day expansion, `@dnd-kit` drag-to-reschedule with optimistic rollback, `TaskDetailDrawer` integration, and **Upcoming deadlines** section with "View Calendar" link in `DashboardPage.tsx`.
+
 ### 2026-12-11 — Task Attachments (Private Authenticated Access)
 - **Changed (Backend):** Removed public `/media/` serving in `backend/urls.py`, removed `file`/`file_url` from `TaskAttachmentSerializer` (replaced with `download_path`), added `?inline=1` and `X-Content-Type-Options: nosniff` to `TaskAttachmentDownloadApi`, and updated `TaskAttachmentTests`.
 - **Changed (Frontend):** Replaced raw `/media/` links with authenticated Blob fetches (`attachmentsApi.fetchBlob`), in-app `Modal` image preview (`URL.createObjectURL` + `URL.revokeObjectURL` cleanup), and authenticated Blob downloads in `TaskAttachments.tsx`.
