@@ -107,6 +107,8 @@ class NotificationSerializer(serializers.ModelSerializer):
             "task_title",
             "board",
             "board_name",
+            "notification_type",
+            "actor",
             "message",
             "is_read",
             "read_at",

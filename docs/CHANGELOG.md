@@ -8,6 +8,10 @@
 
 *Historical commit timestamps prior to 2026-12-10 are undocumented in this file; the entries below reflect the verified state of the repository at the time the documentation system was established.*
 
+### 2026-12-11 — Activity-Driven Notifications (Phase A)
+- **Added (Backend):** `Notification.notification_type` (`due_reminder`, `comment_created`, `task_completed`, `task_moved`) and nullable `Notification.actor` (`tasks/migrations/0007_notification_actor_notification_notification_type.py`), centralized `tasks/notifications.py` (`notify_board_members`, notifying `owner` + `editor`s, excluding actor & `viewer`), integrated with `reminders.py`, `TaskMoveApi`, `TaskCompleteApi`, `TaskCommentListCreateApi`, and `ActivityNotificationTests`.
+- **Added (Frontend):** `NotificationBell.tsx` deep-linking to `/boards/{boardId}?task={taskId}`, `['notifications']` invalidation in `useBoardRealtime.ts` on `comment.created` and `task.moved`, and `?task=` query handling in `BoardWorkspacePage.tsx`.
+
 ### 2026-12-10 — Task Activity History
 - **Added (Backend):** `tasks.TaskActivity` model (`tasks/migrations/0006_taskactivity.py`) with nullable `actor`, centralized `tasks/activity.py` diffing/recording service wired into task/comment/move/complete/restore views, `GET /api/tasks/<task_id>/activity/` (newest-first, read-only), and `TaskActivityTests`.
 - **Added (Frontend):** `TaskActivity` type & `activityApi`, `TaskActivityTimeline.tsx`, `Comments` / `Activity` tab switcher in `TaskDetailDrawer.tsx`, and live `['task-activity', taskId]` invalidation in `useBoardRealtime.ts`.

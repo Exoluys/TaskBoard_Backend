@@ -32,6 +32,7 @@ from tasks.activity import (
     snapshot_task_state,
 )
 from tasks.models import Notification, Task, TaskActivity, TaskComment
+from tasks.notifications import notify_board_members
 from tasks.reminders import sync_task_reminder
 from tasks.task_serializers import (
     NotificationSerializer,
@@ -224,6 +225,13 @@ class TaskMoveApi(RetrieveUpdateAPIView):
                 "task.moved",
                 {"from_column": old_column.name, "to_column": new_column.name},
             )
+            notify_board_members(
+                board=new_column.board,
+                task=task,
+                actor=request.user,
+                notification_type=Notification.TYPE_TASK_MOVED,
+                message=f'Moved "{task.title}" to {new_column.name}',
+            )
 
         affected_col_ids = [old_column.id] if old_column.id == new_column.id else [old_column.id, new_column.id]
         affected_columns = [
@@ -292,8 +300,14 @@ class TaskCompleteApi(GenericAPIView):
             task.completed_at = timezone.now()
             task.save()
             sync_task_reminder(task)
-            record_task_activity(task, request.user, "task.restored")
             record_task_activity(task, request.user, "task.completed")
+            notify_board_members(
+                board=task.column.board,
+                task=task,
+                actor=request.user,
+                notification_type=Notification.TYPE_TASK_COMPLETED,
+                message=f'Completed "{task.title}"',
+            )
 
             affected_columns = [
                 {
@@ -462,6 +476,13 @@ class TaskCommentListCreateApi(ListCreateAPIView):
         locked_board = lock_and_bump_board(board.id, expected_rev)
         comment = serializer.save(task=task, author=self.request.user)
         record_task_activity(task, self.request.user, "comment.created")
+        notify_board_members(
+            board=board,
+            task=task,
+            actor=self.request.user,
+            notification_type=Notification.TYPE_COMMENT_CREATED,
+            message=f'New comment on "{task.title}"',
+        )
         publish_board_event(
             board_id=locked_board.id,
             event_type="comment.created",

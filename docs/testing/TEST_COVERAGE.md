@@ -6,7 +6,7 @@
 
 ## 0. Latest Baseline Execution (2026-12-10)
 - **Django System Check (`manage.py check`):** Passed (`0` issues).
-- **Django Test Suite (`manage.py test boards tasks --verbosity=2` against PostgreSQL):** **Passed** (`8` in `SharedBoardRBACTests`, `3` in `RealtimeBoardSyncTests`, `12` in `tasks/tests.py` covering rich-text, completion/overdue, reminders/notifications, custom labels, task comments, and task activity history). *(Requires running outside the sandbox to reach host PostgreSQL on `localhost:5432`.)*
+- **Django Test Suite (`manage.py test boards tasks --verbosity=2` against PostgreSQL):** **Passed** (`8` in `SharedBoardRBACTests`, `3` in `RealtimeBoardSyncTests`, `13` in `tasks/tests.py` covering rich-text, completion/overdue, reminders/notifications, custom labels, task comments, task activity history, and activity-driven notifications). *(Requires running outside the sandbox to reach host PostgreSQL on `localhost:5432`.)*
 - **Frontend (`npm test`, `npm run build`, `npm run lint`, `npx tsc --noEmit`):** Vitest (`^5.1.2`) + `@testing-library/react` (`^16.3.3`) + `@testing-library/jest-dom` (`^8.0.0`) + `jsdom` (`^29.1.1`) are installed. `16/16` tests in `src/lib/date.test.ts`, `src/lib/richText.test.ts`, `src/components/AuthGuard.test.tsx`, `src/components/kanban/TaskCard.test.tsx`, and `src/components/kanban/TaskDetailDrawer.test.tsx` passed (`npm test`), `npm run build` (`next build --webpack`) passed across all 9 routes, `npx tsc --noEmit` passed, and `npm run lint` passed. (`jest` and `@testing-library/user-event` are not installed.)
 
 ---

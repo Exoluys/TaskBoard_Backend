@@ -17,4 +17,4 @@
 | Task Comments | **Implemented** | `tasks/models.py`, `tasks/views.py`, `TaskComments.tsx`, `TaskDetailDrawer.tsx` | Plain-text comments (max 5000 chars), `owner`/`editor` create, `viewer` read-only, author edit/delete, owner moderation delete, and `comment.*` WebSocket sync. |
 | Task Activity History | **Implemented** | `tasks/activity.py`, `tasks/views.py`, `TaskActivityTimeline.tsx`, `TaskDetailDrawer.tsx` | Immutable newest-first timeline of task/comment/label/move/completion events, nullable actor, `viewer` read-only, and live WebSocket invalidation. |
 | Task Assignees / Subtasks / Attachments | **Not Implemented** | — | Planned. |
-| Activity Log / Notifications / Invitations / Workspaces | **Not Implemented** | — | Planned. |
+| Activity-Driven Notifications | **Implemented (Phase A)** | `tasks/notifications.py`, `NotificationBell.tsx`, `useBoardRealtime.ts` | `due_reminder`, `comment_created`, `task_completed`, `task_moved` for board `owner` + `editor`s (excluding actor & `viewer`), with `/boards/{id}?task={id}` deep-linking. |

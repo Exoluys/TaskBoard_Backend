@@ -409,13 +409,13 @@ class TaskReminderAndNotificationTests(APITestCase):
         # Dispatch at remind_at -> notifies owner & editor only (not viewer), and is idempotent
         sent = dispatch_due_reminders(now=rem.remind_at)
         self.assertEqual(sent, 1)
-        self.assertEqual(Notification.objects.filter(user=self.owner).count(), 1)
-        self.assertEqual(Notification.objects.filter(user=self.editor).count(), 1)
+        self.assertEqual(Notification.objects.filter(user=self.owner, notification_type="due_reminder").count(), 1)
+        self.assertEqual(Notification.objects.filter(user=self.editor, notification_type="due_reminder").count(), 1)
         self.assertEqual(Notification.objects.filter(user=self.viewer).count(), 0)
 
         # Second dispatch does not duplicate
         self.assertEqual(dispatch_due_reminders(now=rem.remind_at), 0)
-        self.assertEqual(Notification.objects.count(), 2)
+        self.assertEqual(Notification.objects.filter(notification_type="due_reminder").count(), 2)
 
         # Notification API & mark-read
         notif_res = client.get("/api/tasks/notifications/")
@@ -714,4 +714,68 @@ class TaskActivityTests(APITestCase):
         self.assertEqual(
             owner_client.post(f"/api/tasks/{task_id}/activity/", {"action": "fake"}, format="json").status_code,
             status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+
+class ActivityNotificationTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="an-owner@example.com", password="Password123!", first_name="An", last_name="Owner"
+        )
+        self.editor = User.objects.create_user(
+            email="an-editor@example.com", password="Password123!", first_name="An", last_name="Editor"
+        )
+        self.viewer = User.objects.create_user(
+            email="an-viewer@example.com", password="Password123!", first_name="An", last_name="Viewer"
+        )
+        self.outsider = User.objects.create_user(
+            email="an-outsider@example.com", password="Password123!", first_name="An", last_name="Outsider"
+        )
+        self.board = Board.objects.create(user=self.owner, name="Notif Board")
+        BoardMember.objects.create(board=self.board, user=self.editor, role="editor")
+        BoardMember.objects.create(board=self.board, user=self.viewer, role="viewer")
+        self.col1 = Column.objects.create(board=self.board, name="To Do", position=0)
+        self.col2 = Column.objects.create(board=self.board, name="Done", position=1)
+        self.task = Task.objects.create(column=self.col1, title="Notif Task", position=0)
+
+    def _client_for(self, user):
+        client = APIClient()
+        _, token = AuthToken.objects.create(user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    def test_activity_notifications_recipients_and_no_op_exclusion(self):
+        from tasks.models import Notification
+
+        owner_client = self._client_for(self.owner)
+        editor_client = self._client_for(self.editor)
+
+        # Editor comments -> owner notified, editor (actor) & viewer excluded
+        editor_client.post(f"/api/tasks/{self.task.id}/comments/", {"body": "Ping"}, format="json")
+        self.assertEqual(
+            Notification.objects.filter(user=self.owner, notification_type="comment_created").count(), 1
+        )
+        self.assertEqual(Notification.objects.filter(user=self.editor).count(), 0)
+        self.assertEqual(Notification.objects.filter(user=self.viewer).count(), 0)
+        self.assertEqual(Notification.objects.filter(user=self.outsider).count(), 0)
+
+        # Owner moves task to col2 -> editor notified, owner excluded
+        owner_client.patch(
+            f"/api/tasks/{self.task.id}/move/", {"column": self.col2.id, "position": 0}, format="json"
+        )
+        self.assertEqual(
+            Notification.objects.filter(user=self.editor, notification_type="task_moved").count(), 1
+        )
+
+        # No-op move (same column, same position) -> no notification
+        owner_client.patch(
+            f"/api/tasks/{self.task.id}/move/", {"column": self.col2.id, "position": 0}, format="json"
+        )
+        self.assertEqual(Notification.objects.filter(notification_type="task_moved").count(), 1)
+
+        # Owner completes task -> editor notified; repeat complete -> no duplicate
+        owner_client.post(f"/api/tasks/{self.task.id}/complete/")
+        owner_client.post(f"/api/tasks/{self.task.id}/complete/")
+        self.assertEqual(
+            Notification.objects.filter(user=self.editor, notification_type="task_completed").count(), 1
         )

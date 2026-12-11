@@ -72,10 +72,29 @@ class TaskReminder(models.Model):
 
 
 class Notification(models.Model):
+    TYPE_DUE_REMINDER = "due_reminder"
+    TYPE_COMMENT_CREATED = "comment_created"
+    TYPE_TASK_COMPLETED = "task_completed"
+    TYPE_TASK_MOVED = "task_moved"
+
+    TYPE_CHOICES = [
+        (TYPE_DUE_REMINDER, "Due reminder"),
+        (TYPE_COMMENT_CREATED, "Comment created"),
+        (TYPE_TASK_COMPLETED, "Task completed"),
+        (TYPE_TASK_MOVED, "Task moved"),
+    ]
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="notifications",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="triggered_notifications",
     )
     task = models.ForeignKey(
         Task,
@@ -86,6 +105,12 @@ class Notification(models.Model):
         Board,
         on_delete=models.CASCADE,
         related_name="notifications",
+    )
+    notification_type = models.CharField(
+        max_length=40,
+        choices=TYPE_CHOICES,
+        default=TYPE_DUE_REMINDER,
+        db_index=True,
     )
     message = models.CharField(max_length=255)
     is_read = models.BooleanField(default=False, db_index=True)

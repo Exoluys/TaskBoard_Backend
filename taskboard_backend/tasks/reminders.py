@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from boards.models import BoardMember
 from tasks.models import Notification, Task, TaskReminder
+from tasks.notifications import notify_board_members
 
 
 def compute_default_remind_at(due_date: datetime) -> datetime:
@@ -57,28 +58,18 @@ def dispatch_due_reminders(now: datetime | None = None) -> int:
             continue
 
         board = task.column.board
-        editor_ids = list(
-            BoardMember.objects.filter(board=board, role="editor").values_list("user_id", flat=True)
-        )
-        recipient_ids = {board.user_id, *editor_ids}
-
         msg = f'Task "{task.title}" is due today'
-        for uid in recipient_ids:
-            notifications_to_create.append(
-                Notification(
-                    user_id=uid,
-                    task=task,
-                    board=board,
-                    message=msg,
-                )
-            )
+        notify_board_members(
+            board=board,
+            task=task,
+            actor=None,
+            notification_type=Notification.TYPE_DUE_REMINDER,
+            message=msg,
+        )
 
         reminder.status = "sent"
         reminder.sent_at = now
         reminder.save(update_fields=["status", "sent_at", "updated_at"])
         sent_count += 1
-
-    if notifications_to_create:
-        Notification.objects.bulk_create(notifications_to_create)
 
     return sent_count
